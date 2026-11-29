@@ -119,3 +119,23 @@ A lista é um inventário estático e pode incluir registros em testes; não gar
 
 Há imports relativos para diretórios superiores. A instalação isolada e a composição por perfil precisam resolver esses vínculos antes de remover a cópia da base.
 
+## Notificações Web Push
+
+Em HTTPS e em um navegador compatível, a faixa acima do InputBar oferece a
+ativação para a conta autenticada. O clique na notificação abre a conversa.
+A mensagem na tela bloqueada é genérica. O opt-in Android continua usando o
+FlutterBridge.
+
+Gere um par VAPID com `web-push generate-vapid-keys`. Configure
+`THINKIAC_WEB_PUSH_PUBLIC_KEY`, `THINKIAC_WEB_PUSH_PRIVATE_KEY` e
+`THINKIAC_WEB_PUSH_CONTACT` (um endereço `mailto:` ou URL HTTPS de contato)
+no Shell. Configure o mesmo segredo aleatório `THINKIAC_WEB_PUSH_SIGNING_KEY`
+no Shell e no Agent. Instale a versão do Agent que publica `shell:web-push`
+ao concluir uma resposta HTTP. Persista o diretório
+`runtime/system/web-push/data` entre reinícios em instalações de uma instância.
+
+O hook `shell:web-push` recebe `{ intent, signature }`. A intenção é
+`[id, subject, title, body, click, issuedAt]`, com `subject` da conta
+autenticada, `click` apontando para a view do Shell e `issuedAt` em
+milissegundos Unix. A assinatura hexadecimal usa HMAC-SHA256 sobre o prefixo
+`thinkiac:web-push:v1` seguido de uma quebra de linha e do JSON da intenção.
