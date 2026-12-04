@@ -92,7 +92,7 @@
         {src}
         {title}
         scrolling="no"
-        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
         on:load={sendShellContext}
     ></iframe>
 </div>

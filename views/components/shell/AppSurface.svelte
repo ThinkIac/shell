@@ -24,7 +24,7 @@
                 bind:this={iframeRefs[tab.id]}
                 src={tab.url}
                 title={tab.name}
-                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
                 allowfullscreen
                 on:load={() => {
                     try {

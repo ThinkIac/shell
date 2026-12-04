@@ -5,11 +5,13 @@
     import SigmaLoader from "./components/SigmaLoader.svelte";
     import Attachments from "./components/Attachments.svelte";
     import FilePreview from "./components/FilePreview.svelte";
+    import ProgressMessage from "./components/ProgressMessage.svelte";
     import MessageActions from "./components/MessageActions.svelte";
     import {
         registryVersion,
     } from "./lib/renderers.js";
     import { renderMarkdown } from "./lib/markdown.js";
+    import { enhanceLiveImages } from "./lib/live_images.js";
     import { parseMessageBlocks } from "./lib/message_blocks.js";
     import { formatMessageTime, messageTimestamp } from "./lib/message_time.js";
 
@@ -20,6 +22,7 @@
     export let agentName = "Agent";
 
     const dispatch = createEventDispatcher();
+    $: latestProgressIndex = history.reduce((last, message, index) => message.role === "assistant" && message.kind === "progress" ? index : last, -1);
     let scrollEl;
     let previewPath = "";
 
@@ -647,7 +650,9 @@
                             </div>
                         {/if}
 
-                        {#if textContent}
+                        {#if textContent && msg.kind === "progress"}
+                            <ProgressMessage text={textContent} title={msg.progressTitle} latest={idx === latestProgressIndex} />
+                        {:else if textContent}
                             {#if hasSteps || hasReasoning}
                                     <div class="answer-divider" aria-hidden="true">
                                     <span></span><small>Answer</small><span></span>
@@ -661,6 +666,7 @@
                             <div
                                 class="assistant-content md"
                                 class:streaming={msg.streaming}
+                                use:enhanceLiveImages
                                 on:click={openWorkspaceLink}
                             >
                                 {#each parsed.blocks as block, blockIndex}
@@ -1857,6 +1863,22 @@
         margin: 0.5em 0;
         border: 0.75px solid var(--border);
         display: block;
+    }
+    :global(.md img.live-image-source) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        pointer-events: none;
+    }
+    :global(.md .live-image-canvas) {
+        display: block;
+        width: auto;
+        max-width: 100%;
+        height: auto;
+        margin: 0.5em 0;
+        border: 0.75px solid var(--border);
+        border-radius: 9px;
     }
     :global(.md table) {
         width: 100%;

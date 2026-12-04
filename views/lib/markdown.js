@@ -5,7 +5,7 @@ const ADMONITION_LABELS = {
     NOTE: "Nota",
     TIP: "Dica",
     IMPORTANT: "Importante",
-    WARNING: "Warning",
+    WARNING: "Atenção",
     CAUTION: "Cuidado",
 };
 
@@ -35,8 +35,10 @@ const renderer = {
     },
     image(href, title, text) {
         const url = safeUrl(href);
-        const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
-        return `<img src="${url}" alt="${escapeHtml(text)}"${titleAttr} loading="lazy">`;
+        const live = title === "viva";
+        const titleAttr = title && !live ? ` title="${escapeHtml(title)}"` : "";
+        const liveAttr = live ? ' data-live-image="true"' : "";
+        return `<img src="${url}" alt="${escapeHtml(text)}"${titleAttr}${liveAttr} loading="lazy">`;
     },
 };
 

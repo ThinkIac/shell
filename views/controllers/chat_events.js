@@ -1,3 +1,5 @@
+import { insertAssistantUpdate } from "../lib/turn_update.js";
+
 /**
  * chat events controller.
  * State uses live accessors supplied by the Svelte composition root.
@@ -67,6 +69,13 @@ export function createChatEvents({ state, deps }) {
         if (event === "start") {
             state.loadingMap = { ...state.loadingMap, [sid]: true };
             updateSessionHistory(sid, ensureStreamingAssistant);
+        } else if (event === "assistant_message") {
+            updateSessionHistory(sid, hist => insertAssistantUpdate(
+                hist,
+                deps.processAssistantMessage({ ...data, streaming: false }),
+                () => ensureStreamingAssistant([])[0],
+            ));
+            if (sid === state.sessionId) state.listRef?.scrollBottom();
         } else if (event === "user_message") {
             // Confirmação de mensagem enviada: consome o eco otimista local,
             // desmarca queued, ou anexa (mensagem vinda de outra aba/replay)

@@ -60,3 +60,9 @@ test("não transforma fenced blocks de plugins em HTML genérico", () => {
     assert.match(html, /<pre><code class="language-counter">/);
     assert.doesNotMatch(html, /iframe|pkg-widget/);
 });
+
+test("marks live images and preserves titles on ordinary images", () => {
+    assert.match(renderMarkdown('![Live](/image.png "viva")'), /data-live-image="true"/);
+    assert.match(renderMarkdown('![Static](/image.png "Caption")'), /title="Caption"/);
+    assert.doesNotMatch(renderMarkdown('![Static](/image.png "Caption")'), /data-live-image/);
+});

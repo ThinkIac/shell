@@ -49,6 +49,20 @@ describe('chat event characterization', () => {
     const {state:s,controller:c}=setup(); c.applyChatEvent('a','start',{}); c.applyChatEvent('a','start',{});
     expect(s.loadingMap.a).toBe(true); expect(s.history).toHaveLength(1); expect(s.history[0].pendingPermissions).toEqual([]);
   });
+  test('inserts each progress update once and keeps the turn streaming', () => {
+    const { state, controller } = setup();
+    controller.applyChatEvent('a', 'token', { text: 'Before' });
+    const update = { role: 'assistant', kind: 'progress', content: 'Checkpoint', turnUpdateId: 'update-1' };
+    controller.applyChatEvent('a', 'assistant_message', update);
+    controller.applyChatEvent('a', 'assistant_message', update);
+    controller.applyChatEvent('a', 'token', { text: 'After' });
+
+    expect(state.history.map(({ content, streaming }) => ({ content, streaming }))).toEqual([
+      { content: 'Before', streaming: false },
+      { content: 'Checkpoint', streaming: false },
+      { content: 'After', streaming: true },
+    ]);
+  });
   test('accepted user precedes streaming while queued input follows it',()=>{
     const {controller:c}=setup(); const stream={role:'assistant',streaming:true};
     expect(c.insertUserMessage([stream],{role:'user',content:'accepted'}).map(m=>m.role)).toEqual(['user','assistant']);

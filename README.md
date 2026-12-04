@@ -10,9 +10,13 @@ Este pacote foi extraído de `packages/shell`. Preserve a identidade `shell` do 
 
 ## Dependências e validação
 
-Dependências declaradas: `loudness`.
+Dependências declaradas: `loudness` e `web-push`.
 
 Scripts disponíveis: `npm run test`.
+
+## Notificações Web Push
+
+O navegador pode habilitar notificações quando o Shell está em uma origem segura e o usuário está autenticado. Configure `THINKIAC_WEB_PUSH_PUBLIC_KEY`, `THINKIAC_WEB_PUSH_PRIVATE_KEY`, `THINKIAC_WEB_PUSH_CONTACT` e `THINKIAC_WEB_PUSH_SIGNING_KEY` no host. O processo que emite os eventos do Agent precisa usar a mesma chave de assinatura.
 
 ## Segurança e dados locais
 

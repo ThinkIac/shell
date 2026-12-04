@@ -45,7 +45,7 @@
                 <h2>{statusModal.label}</h2>
                 <button type="button" aria-label="Close {statusModal.label}" on:click={() => (statusModal = null)}>×</button>
             </header>
-            <iframe src={statusModal.url} title={statusModal.label} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"></iframe>
+            <iframe src={statusModal.url} title={statusModal.label} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"></iframe>
         </section>
     </div>
 {/if}
