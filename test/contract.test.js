@@ -114,3 +114,35 @@ describe('controles externos do sidebar desktop', () => {
     expect(shell).toMatch(/\.main-area\s*\{[^}]*z-index:\s*20;/s)
   })
 })
+
+describe('painel flutuante de governança (NtfyInbox)', () => {
+  test('liga o sino da central e expõe a fila de aprovações', () => {
+    const overlays = read('../views/components/shell/ShellOverlays.svelte')
+    const inbox = read('../views/components/NtfyInbox.svelte')
+    expect(overlays).toContain('<NtfyInbox bind:centerOpen={notificationCenterOpen} showToggle')
+    expect(inbox).toContain('Approvals pending')
+    expect(inbox).toContain('governanceQueue')
+    expect(inbox).toContain('unreadCount = items.length + govPending.length')
+  })
+  test('resolve decisões de governança pelo caminho real', () => {
+    const inbox = read('../views/components/NtfyInbox.svelte')
+    expect(inbox).toContain('"/confirmations/pending", "GET", null, "cognitive-governance"')
+    expect(inbox).toContain('"/confirmations/resolve"')
+    expect(inbox).toContain('decisionId: pending.id, approved')
+    expect(inbox).toContain('"/policy", "POST", { sessionId: pending.sessionId, mode: "auto" }')
+    expect(inbox).toContain('"/permission/resolve", "POST", { request_id: item.requestId, session_id: sessionId, decision }')
+  })
+  test('nunca dispensa uma decisão pendente sem resolução', () => {
+    const inbox = read('../views/components/NtfyInbox.svelte')
+    expect(inbox).toContain('items = items.filter((item) => item.kind === "governance")')
+    expect(inbox).toContain('item.interaction || item.kind === "governance" || notificationSessionId(item) !== sessionId')
+    expect(inbox).toContain('if (notification?.kind !== "governance") await remove(notification)')
+    expect(inbox).toContain('toast.kind === "governance" ? closeToast()')
+  })
+  test('mostra pendente expirado após restart sem escondê-lo', () => {
+    const inbox = read('../views/components/NtfyInbox.svelte')
+    expect(inbox).toContain('Expired after a server restart')
+    expect(inbox).toContain('isExpiredError(message)')
+    expect(inbox).toContain('disabled={pending.busy || pending.expired}')
+  })
+})

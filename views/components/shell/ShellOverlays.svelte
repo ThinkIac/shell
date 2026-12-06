@@ -36,7 +36,7 @@
     on:close={() => (canvasOpen = false)}
 />
 
-<NtfyInbox bind:centerOpen={notificationCenterOpen} on:count={(event) => (notificationCount = event.detail.count)} />
+<NtfyInbox bind:centerOpen={notificationCenterOpen} showToggle on:count={(event) => (notificationCount = event.detail.count)} />
 
 {#if statusModal}
     <div class="status-modal-backdrop" role="presentation" on:click={() => (statusModal = null)}>
