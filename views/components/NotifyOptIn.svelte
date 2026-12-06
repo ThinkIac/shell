@@ -1,13 +1,7 @@
 <script>
-    // Faixa de opt-in de notificações, acoplada logo acima do InputBar (estilo
-    // "complemento" com contraste, tipo Claude Code). Só aparece dentro do app
-    // nativo — detectado pela presença do canal JS `window.FlutterBridge` (o
-    // mesmo sinal usado em Apps.svelte). O prop `appId` NÃO serve de gatilho:
-    // ele se perde no query após o login e nem sempre chega ao Home; usá-lo pra
-    // decidir a visibilidade fazia o card nunca aparecer. No navegador puro
-    // (sem FlutterBridge) a faixa nunca aparece.
     import { onMount } from "svelte";
     import { slide } from "svelte/transition";
+    import { enableWebPush, supportsWebPush, webPushState } from "../lib/web_push.js";
 
     export let appId = undefined;
 
@@ -15,6 +9,8 @@
 
     let nativeShell = false;
     let busy = false;
+    let web = null;
+    let webError = "";
 
     // Visibilidade guiada por ESTADO real (não mais por um flag "done" único):
     //   • perm          — estado completo do Android, reportado pelo
@@ -66,7 +62,14 @@
                 localStorage.setItem(APPID_KEY, id);
             } catch {}
         }
-        if (!nativeShell) return;
+        if (!nativeShell) {
+            if (!supportsWebPush() || Notification.permission === "denied") return;
+            let mounted = true;
+            webPushState().then(state => {
+                if (mounted) web = state;
+            }).catch(() => {});
+            return () => { mounted = false; };
+        }
 
         // Estado inicial: lê a permissão já injetada (se o shell reportou antes
         // de montarmos) e escuta futuras atualizações; pede uma leitura fresca;
@@ -81,12 +84,23 @@
 
     // Aparece até o Android confirmar permissão e serviço ativos.
     $: visible =
-        nativeShell &&
-        (!permReported || perm !== "active");
+        nativeShell ? (!permReported || perm !== "active") : Boolean(web && !web.active);
 
     async function ativar() {
         if (busy) return;
         busy = true;
+        if (!nativeShell) {
+            webError = "";
+            try {
+                if (await enableWebPush(web.publicKey)) web = { ...web, active: true };
+                else if (Notification.permission === "denied") webError = "Allow notifications in your browser settings.";
+            } catch {
+                webError = "Could not enable notifications. Try again.";
+            } finally {
+                busy = false;
+            }
+            return;
+        }
         // Pede ao shell nativo pra abrir as telas de permissão de
         //    notificação + uso em background (foreground service). Sem o shell
         //    nativo (FlutterBridge ausente) isso é um no-op silencioso.
@@ -118,6 +132,7 @@
         <div class="copy">
             <strong>Turn on notifications?</strong>
             <span>We'll ping you when something is ready — even with the app closed.</span>
+            {#if webError}<small role="status">{webError}</small>{/if}
         </div>
         <button class="activate" on:click={ativar} disabled={busy}>
             {busy ? "Enabling…" : "Enable"}
