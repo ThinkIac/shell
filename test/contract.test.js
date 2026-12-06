@@ -115,6 +115,24 @@ describe('controles externos do sidebar desktop', () => {
   })
 })
 
+describe('sessão fixada no Widget de Sessões', () => {
+  test('a default aparece no topo, fora da paginação, e nunca é apagada', () => {
+    const sessions = read('../views/Sessions.svelte')
+    const pinned = read('../views/lib/pinned_session.js')
+    expect(pinned).toContain("export const DEFAULT_SESSION_ID = 'default'")
+    expect(pinned).toContain('export function isDefaultSession')
+    expect(pinned).toContain('export function splitPinnedSession')
+    expect(pinned).toContain('export function pinnedSessionPlaceholder')
+    expect(sessions).toContain("from './lib/pinned_session.js'")
+    expect(sessions).toContain('splitPinnedSession(sessions)')
+    expect(sessions).toContain('pinnedSessionPlaceholder()')
+    expect(sessions).toContain('Sessão fixa')
+    expect(sessions).toContain('class="pinned-session"')
+    expect(sessions).toContain('isDefaultSession({ id: sessionId })')
+    expect(sessions).not.toContain('deleteSession(pinnedSession')
+  })
+})
+
 describe('painel flutuante de governança (NtfyInbox)', () => {
   test('liga o sino da central e expõe a fila de aprovações', () => {
     const overlays = read('../views/components/shell/ShellOverlays.svelte')
