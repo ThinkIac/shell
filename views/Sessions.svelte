@@ -8,6 +8,7 @@
   import { bagProgress, bagStatus, hasBagSteps } from './lib/session_bag_progress.js';
   import { readFavoriteSessions, toggleFavoriteSession, writeFavoriteSessions } from './lib/favorite_sessions.js';
   import { hasSessionActivity, hasSessionUpdate, isSessionWorking } from './lib/session_activity.js';
+  import { isDefaultSession, pinnedSessionPlaceholder, splitPinnedSession } from './lib/pinned_session.js';
 
   export let currentSessionId = 'default';
   export let refreshTrigger = 0;
@@ -66,7 +67,14 @@
   let currentPage = 0;
   let touchStartX = null;
 
-  $: filteredSessions = sessions.filter((session) => (
+  // A sessão fixada (a default do Minimous) vive fora da lista paginada:
+  // tem a sua própria linha no topo do widget, sempre visível, e não entra
+  // nos filtros nem na paginação (ver lib/pinned_session.js). Sem default
+  // na lista, mostra-se uma linha que abre a 'default' a pedido.
+  $: pinnedSplit = splitPinnedSession(sessions);
+  $: pinnedSession = pinnedSplit.pinned
+    ?? (initialLoaded && !fetchError ? pinnedSessionPlaceholder() : null);
+  $: filteredSessions = pinnedSplit.rest.filter((session) => (
     (!favoritesOnly || favoriteSessionIds.includes(session.id))
     && (!activityOnly || hasSessionActivity(session.id, loadingMap, unreadMap))
   ));
@@ -192,6 +200,9 @@
   }
 
   async function deleteSession(sessionId) {
+    // A sessão fixada nunca é apagada (contrato do Minimous) — o botão nem
+    // aparece na linha dela, mas a guarda vale para qualquer chamada.
+    if (isDefaultSession({ id: sessionId })) return;
     deletingId = sessionId;
     await api(`/sessions/${sessionId}`, 'DELETE');
     deletingId = null;
@@ -305,6 +316,71 @@
         Could not load sessions.
       {/if}
     </p>
+  {/if}
+
+  <!-- Sessão fixada — sempre no topo do widget, fora da paginação e dos
+       filtros. Sem estrela de favorito (o fixo é intrínseco, não uma
+       preferência) e sem apagar (a default nunca é apagada). -->
+  {#if pinnedSession}
+    {@const pinnedBag = bagFor(pinnedSession.id)}
+    {@const pinnedWorking = isSessionWorking(pinnedSession.id, loadingMap)}
+    {@const pinnedUnread = hasSessionUpdate(pinnedSession.id, unreadMap)}
+    {@const pinnedPct = bagProgress(pinnedBag)}
+    {@const pinnedShowSteps = hasBagSteps(pinnedBag)}
+    {@const pinnedSt = bagStatus(pinnedBag?.status)}
+    <div class="pinned-session" role="region" aria-label="Sessão fixa">
+      <span class="pinned-session-label">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="m8 1.9 1.8 3.65 4.03.58-2.92 2.85.69 4.03L8 11.16 4.4 13l.69-4.03L2.17 6.13l4.03-.58L8 1.9Z" />
+        </svg>
+        Sessão fixa
+      </span>
+      <div class:active={pinnedSession.id === currentSessionId} class="session-card group relative flex w-full">
+        <button
+          class="session-open"
+          on:click={() => selectSession(pinnedSession.id)}
+          aria-current={pinnedSession.id === currentSessionId ? 'page' : undefined}
+          aria-busy={openingSessionId === pinnedSession.id}
+          aria-label="Abrir sessão fixa: {sessionLabel(pinnedSession, pinnedBag)}"
+          disabled={openingSessionId !== null}
+          title={sessionLabel(pinnedSession, pinnedBag)}
+        >
+          {#if pinnedBag}
+            <BagProgressRing progress={pinnedPct} status={pinnedSt.key} />
+          {:else}
+            <span
+              class="session-neutral"
+              class:session-neutral-opening={openingSessionId === pinnedSession.id}
+              class:session-neutral-working={openingSessionId !== pinnedSession.id && pinnedWorking}
+              class:session-neutral-unread={openingSessionId !== pinnedSession.id && !pinnedWorking && pinnedUnread}
+              aria-label={openingSessionId === pinnedSession.id ? 'Opening session' : pinnedWorking ? 'Resposta em andamento' : pinnedUnread ? 'Nova resposta' : undefined}
+            >
+              <svg viewBox="0 0 20 20" fill="none">
+                <path d="M4 5.5h12v8H8l-3.5 2v-2H4v-8Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" />
+                <path d="M7 8.5h6M7 11h3.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" />
+              </svg>
+            </span>
+          {/if}
+
+          <span class="session-copy">
+            <span class="session-title">{sessionLabel(pinnedSession, pinnedBag)}</span>
+            <span class="session-meta">
+              {#if pinnedBag}
+                {#if pinnedShowSteps}
+                  <span class="step-count">{pinnedBag.doneSteps}/{pinnedBag.totalSteps} steps</span>
+                {/if}
+                <span class="status status-{pinnedSt.key}">
+                  <span class="status-mark" aria-hidden="true"></span>
+                  {pinnedSt.label}
+                </span>
+                <span class="meta-separator" aria-hidden="true"></span>
+              {/if}
+              <span>{pinnedSession.placeholder ? 'Sempre aqui — abre a conversa contínua' : formatDate(pinnedSession.created_at)}</span>
+            </span>
+          </span>
+        </button>
+      </div>
+    </div>
   {/if}
 
   <!-- List -->
@@ -826,5 +902,37 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .session-card { animation: none; }
+  }
+
+  /* Sessão fixada — linha própria no topo do widget, com rótulo e um
+     filete a separá-la da lista paginada. Reusa .session-card e
+     .session-open; só o rótulo e o separador são novos. */
+  .pinned-session {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 2px 0 8px;
+    border-bottom: 1px solid var(--tk-border);
+    margin: 0 0 4px;
+  }
+
+  .pinned-session-label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 12px 2px;
+    color: var(--tk-muted);
+    font-family: var(--tk-mono);
+    font-size: 8px;
+    font-weight: 400;
+    letter-spacing: .12em;
+    line-height: 1.2;
+    text-transform: uppercase;
+  }
+
+  .pinned-session-label svg {
+    width: 9px;
+    height: 9px;
+    fill: currentColor;
   }
 </style>
