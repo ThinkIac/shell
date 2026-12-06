@@ -22,6 +22,19 @@ still applies the current theme, catches cross-origin access and settles loading
 Inactive frames and the chat stay mounted. Refresh keys, sandbox attributes,
 classes, visible strings, route names and event payloads remain unchanged.
 
+Governance approvals live in the notification center (`NtfyInbox`, mounted by
+`ShellOverlays` with `showToggle`, so the bell with its counter opens it).
+One queue, oldest first, merges the two real sources: cognitive-governance
+confirmations fetched from `GET /cognitive-governance/confirmations/pending`
+(resolved with `POST /cognitive-governance/confirmations/resolve`, and
+"approve always" additionally sets the session policy to `mode: "auto"`) and
+Claude CLI permission requests pushed with `kind === "governance"` (resolved
+with `POST /permission/resolve`, allow/deny only — there is no always-approve
+for them). A pending decision is never dismissed by viewing it, clearing the
+inbox, or reading its session; only a resolution removes it. An approval that
+fails after a server restart is shown as expired on its card, never hidden —
+denying still works then.
+
 Each area carries its original scoped CSS. Layout/theme styles stay on the shell
 root and reach children through the same inherited custom properties. No wrapper
 elements were added. The composer slot preserves its location inside the chat

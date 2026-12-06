@@ -3,6 +3,18 @@
     import { api } from "../api";
     import { emitLocal as busEmitLocal, on as busOn } from "../lib/bus.js";
     import { resolveNotificationDeepLink } from "../lib/deep_link.js";
+    import {
+        formatParamValue,
+        isExpiredError,
+        isFailedResult,
+        isUnavailableError,
+        normalizeGovernancePending,
+        permissionToolName,
+        resultErrorMessage,
+        shortSessionId,
+        sortOldestFirst,
+        timeAgo,
+    } from "../lib/governance.js";
     import { createNotificationSoundPlayer } from "../lib/notification_sound.js";
 
     export let centerOpen = false;
@@ -12,6 +24,9 @@
     const AUTO_DISMISS_MS = 7000;
     const LOCAL_INBOX_KEY = "thinkiac:notification-inbox";
     const MAX_LOCAL_NOTIFICATIONS = 100;
+    // The fetched queue is the badge's second source; polling keeps it live
+    // while the center is closed. One small GET every 30 s.
+    const GOVERNANCE_REFRESH_MS = 30000;
     const dispatch = createEventDispatcher();
     let items = [];
     let toast = null;
@@ -25,10 +40,34 @@
     let startedAt = 0;
     let soundPlayer = null;
 
-    $: unreadCount = items.length;
+    // ── Governance approvals ──────────────────────────────────────────
+    // Two real sources, one queue, oldest first:
+    // - cognitive-governance confirmations, fetched from
+    //   GET /cognitive-governance/confirmations/pending (durable in SQLite,
+    //   so they survive offline periods and reloads);
+    // - Claude CLI permission requests, pushed into this inbox with
+    //   kind === "governance" (in-memory on the server, 30 min timeout).
+    // A decision is never consumed by viewing it: only a resolution clears
+    // it. An approval that fails after a server restart is shown as expired
+    // on its card, never hidden — denying still works then.
+    let govPending = [];
+    let govLoading = false;
+    let govError = null;
+    let govLoaded = false;
+    let govRefreshTimer = null;
+    const seenGovIds = new Set();
+
+    $: unreadCount = items.length + govPending.length;
     $: dispatch("count", { count: unreadCount });
     $: interaction = toast?.interaction || null;
     $: dismissMs = dismissMsFor(toast);
+    $: governanceQueue = sortOldestFirst([
+        ...govPending.map((pending) => ({ source: "governance", ref: pending, at: pending.createdMs || 0 })),
+        ...items
+            .filter((item) => item.kind === "governance")
+            .map((item) => ({ source: "permission", ref: item, at: item.receivedAt || 0 })),
+    ]);
+    $: if (centerOpen) loadGovernancePending();
 
     // Função, e não variável reativa: scheduleClose() roda dentro do mesmo
     // bloco síncrono que troca o toast, quando um `$:` ainda traria o valor
@@ -146,9 +185,9 @@
         const target = resolveNotificationDeepLink(notification?.click, window.location.origin);
         if (!target) return;
 
-        // Só consome a notificação depois de reconhecer um destino. Deep-links
-        // internos percorrem o bus e, portanto, preservam a shell e as abas.
-        await remove(notification);
+        // Uma decisão pendente nunca é consumida por ser vista: só uma
+        // resolução a tira da fila. Navegar para o chat não a remove.
+        if (notification?.kind !== "governance") await remove(notification);
         if (target.type === "external") {
             window.open(target.href, "_blank", "noopener,noreferrer");
             return;
@@ -158,7 +197,10 @@
 
     async function clearAll() {
         await api("/inbox", "DELETE", null, "ntfy");
-        items = [];
+        // Pending decisions are never cleared silently: the server refuses
+        // to dismiss action_required notifications, and the panel does the
+        // same locally. Only a resolution removes them.
+        items = items.filter((item) => item.kind === "governance");
         saveLocal();
         closeToast();
     }
@@ -205,10 +247,12 @@
 
     function consumeSessionNotifications({ sessionId } = {}) {
         if (!sessionId) return;
+        // Reading a session never consumes its pending decisions: only a
+        // resolution clears them (see resolveNotification).
         items = items.filter((item) =>
-            item.interaction || notificationSessionId(item) !== sessionId,
+            item.interaction || item.kind === "governance" || notificationSessionId(item) !== sessionId,
         );
-        if (!toast?.interaction && notificationSessionId(toast) === sessionId) closeToast();
+        if (!toast?.interaction && toast?.kind !== "governance" && notificationSessionId(toast) === sessionId) closeToast();
         saveLocal();
     }
 
@@ -216,6 +260,151 @@
         items = items.filter((item) => !(item.kind === "governance" && item.requestId === requestId && notificationSessionId(item) === sessionId));
         if (toast?.kind === "governance" && toast.requestId === requestId) closeToast();
         saveLocal();
+        // A decision resolved elsewhere also leaves the fetched queue.
+        loadGovernancePending();
+    }
+
+    // ── Governance queue: fetch + resolve ────────────────────────────
+
+    async function loadGovernancePending() {
+        if (govLoading) return;
+        govLoading = true;
+        try {
+            const result = await api("/confirmations/pending", "GET", null, "cognitive-governance");
+            if (isFailedResult(result)) {
+                govError = resultErrorMessage(result, "Could not load pending approvals.");
+                return;
+            }
+            const rows = Array.isArray(result) ? result : [];
+            const previous = new Map(govPending.map((item) => [item.id, item]));
+            const normalized = rows.map(normalizeGovernancePending).filter(Boolean);
+            const fresh = normalized.filter((item) => !seenGovIds.has(item.id));
+            normalized.forEach((item) => seenGovIds.add(item.id));
+            govPending = sortOldestFirst(
+                normalized.map((item) => {
+                    const old = previous.get(item.id);
+                    return old ? { ...item, expired: old.expired, error: old.error, confirmAlways: old.confirmAlways } : item;
+                }),
+            );
+            govError = null;
+            // A new pending calls for attention even with the center closed;
+            // the first load only fills the queue, it never toasts.
+            if (govLoaded && fresh.length && !centerOpen) {
+                const first = fresh[0];
+                setToast({
+                    id: `gov-toast:${first.id}`,
+                    title: "Approval needed",
+                    message: first.reason || `The action ${first.tool} awaits your approval.`,
+                    click: `${window.location.origin}${window.location.pathname}?open=chat&session=${encodeURIComponent(first.sessionId)}`,
+                    priority: 5,
+                    kind: "governance",
+                    requestId: first.id,
+                    receivedAt: Date.now(),
+                });
+                playSound(5);
+            }
+            govLoaded = true;
+        } finally {
+            govLoading = false;
+        }
+    }
+
+    function refreshGovernanceOnVisible() {
+        if (!document.hidden) loadGovernancePending();
+    }
+
+    function openGovChat(pending) {
+        if (!pending?.sessionId) return;
+        const target = resolveNotificationDeepLink(
+            `${window.location.origin}${window.location.pathname}?open=chat&session=${encodeURIComponent(pending.sessionId)}`,
+            window.location.origin,
+        );
+        if (!target) return;
+        busEmitLocal("agent:deep-link", target);
+    }
+
+    function askApproveAlways(pending) {
+        if (!pending) return;
+        pending.confirmAlways = true;
+        govPending = govPending;
+    }
+
+    function cancelApproveAlways(pending) {
+        if (!pending) return;
+        pending.confirmAlways = false;
+        govPending = govPending;
+    }
+
+    async function resolveGovernancePending(pending, approved, { always = false } = {}) {
+        if (!pending || pending.busy) return;
+        pending.busy = true;
+        pending.error = null;
+        pending.confirmAlways = false;
+        govPending = govPending;
+        const result = await api(
+            "/confirmations/resolve",
+            "POST",
+            { sessionId: pending.sessionId, decisionId: pending.id, approved },
+            "cognitive-governance",
+        );
+        if (isFailedResult(result)) {
+            const message = resultErrorMessage(result, approved ? "Could not approve this action." : "Could not deny this action.");
+            pending.busy = false;
+            pending.error = message;
+            // After a server restart the original action is gone from
+            // memory: approving is refused, denying still works. Keep the
+            // card visible as expired instead of hiding it.
+            if (approved && isExpiredError(message)) pending.expired = true;
+            govPending = govPending;
+            return;
+        }
+        if (toast?.requestId === pending.id) closeToast();
+        if (always && approved) {
+            // "Approve always" also switches this session to automatic mode.
+            // Blocked actions stay blocked; everything else stops asking.
+            const policy = await api("/policy", "POST", { sessionId: pending.sessionId, mode: "auto" }, "cognitive-governance");
+            if (isFailedResult(policy)) {
+                govError = `Approved once, but the session could not be switched to automatic mode: ${resultErrorMessage(policy, "unknown error")}`;
+            }
+        }
+        govPending = govPending.filter((entry) => entry.id !== pending.id);
+        loadGovernancePending();
+    }
+
+    async function resolvePermissionItem(item, decision) {
+        if (!item?.requestId || item.busy) return;
+        const sessionId = notificationSessionId(item);
+        if (!sessionId) {
+            item.error = "Could not identify the session that owns this request.";
+            items = items;
+            return;
+        }
+        item.busy = true;
+        item.error = null;
+        items = items;
+        const result = await api("/permission/resolve", "POST", { request_id: item.requestId, session_id: sessionId, decision });
+        item.busy = false;
+        if (isFailedResult(result)) {
+            const message = resultErrorMessage(result, decision === "allow" ? "Could not approve this request." : "Could not deny this request.");
+            item.error = message;
+            // The request lives only in memory with a timeout: once it is
+            // gone there is nothing left to resolve, so the card can be
+            // removed locally.
+            if (isUnavailableError(message)) item.unavailable = true;
+            items = items;
+            return;
+        }
+        // Other clients (and the chat card) learn about it through the bus.
+        busEmitLocal("notifications:resolved", { sessionId, requestId: item.requestId });
+        items = items.filter((entry) => entry.id !== item.id);
+        saveLocal();
+        if (toast?.id === item.id) closeToast();
+    }
+
+    function removePermissionItem(item) {
+        items = items.filter((entry) => entry.id !== item?.id);
+        saveLocal();
+        if (toast?.id === item?.id) closeToast();
     }
 
     function unlockSound() { soundPlayer?.unlock(); }
@@ -227,6 +416,10 @@
         const offResolve = busOn("notifications:resolved", resolveNotification);
         const unlockEvents = ["pointerdown", "keydown"];
         unlockEvents.forEach((event) => window.addEventListener(event, unlockSound, { once: true }));
+        document.addEventListener("visibilitychange", refreshGovernanceOnVisible);
+        govRefreshTimer = setInterval(() => {
+            if (!document.hidden) loadGovernancePending();
+        }, GOVERNANCE_REFRESH_MS);
         let disposed = false;
 
         Promise.all([
@@ -242,10 +435,14 @@
                 .slice(0, MAX_LOCAL_NOTIFICATIONS);
             for (const channel of Array.isArray(channels) ? channels : []) subscribe(channel);
         });
+        loadGovernancePending();
 
         return () => {
             disposed = true;
             if (closeTimer) clearTimeout(closeTimer);
+            if (govRefreshTimer) clearInterval(govRefreshTimer);
+            govRefreshTimer = null;
+            document.removeEventListener("visibilitychange", refreshGovernanceOnVisible);
             sources.forEach((source) => source.close());
             sources = [];
             offSessionRead();
@@ -267,14 +464,96 @@
     {/if}
     {#if centerOpen}
         <section class="inbox-center" role="dialog" aria-label="Notifications">
-            <header><strong>Notifications</strong><button on:click={clearAll} disabled={!items.length}>Clear</button></header>
-            {#if items.length}
-                {#each items as item (item.id)}
-                    <button class:governance={item.kind === "governance"} class="inbox-item" on:click={() => activate(item)}>
+            <header><strong>Notifications</strong><button on:click={clearAll} disabled={!items.some((item) => item.kind !== "governance")}>Clear</button></header>
+            {#if govLoading || govError || governanceQueue.length}
+                <div class="gov-section">
+                    <div class="gov-section-head">
+                        <strong>Approvals pending ({governanceQueue.length})</strong>
+                        <button on:click={loadGovernancePending} disabled={govLoading}>{govLoading ? "Loading…" : "Refresh"}</button>
+                    </div>
+                    {#if govError}<p class="gov-error" role="alert">{govError}</p>{/if}
+                    {#each governanceQueue as entry (entry.ref.id)}
+                        {#if entry.source === "governance"}
+                            {@const pending = entry.ref}
+                            <article class="gov-card" class:expired={pending.expired}>
+                                <div class="gov-card-head">
+                                    <strong>{pending.tool}{pending.target ? ` (${pending.target})` : ""}</strong>
+                                    {#if pending.policySource}<span class="gov-badge">{pending.policySource}</span>{/if}
+                                </div>
+                                <p class="gov-question">{pending.question || pending.reason}</p>
+                                {#if pending.reason && pending.question && pending.reason !== pending.question}<p class="gov-reason">{pending.reason}</p>{/if}
+                                <dl class="gov-meta">
+                                    <div><dt>Session</dt><dd>{shortSessionId(pending.sessionId)}</dd></div>
+                                    <div><dt>Waiting</dt><dd>{timeAgo(pending.createdAt)}</dd></div>
+                                </dl>
+                                {#if pending.signature}<code class="gov-signature">{pending.signature}</code>{/if}
+                                {#if pending.params.length}
+                                    <table class="gov-params">
+                                        {#each pending.params as param (param.name)}
+                                            <tr><th scope="row">{param.name}</th><td>{formatParamValue(param.value)}</td></tr>
+                                        {/each}
+                                    </table>
+                                {/if}
+                                {#if pending.expired}
+                                    <p class="gov-expired" role="alert">Expired after a server restart — the action must be proposed again. Denying still works.</p>
+                                {/if}
+                                {#if pending.error}<p class="gov-error" role="alert">{pending.error}</p>{/if}
+                                {#if pending.confirmAlways}
+                                    <p class="gov-always-note">Approve this action and switch this session to automatic mode? Future actions will no longer ask for approval (blocked actions stay blocked).</p>
+                                    <div class="gov-actions">
+                                        <button class="ghost" on:click={() => cancelApproveAlways(pending)} disabled={pending.busy}>Back</button>
+                                        <button class="primary" on:click={() => resolveGovernancePending(pending, true, { always: true })} disabled={pending.busy}>Yes, approve always</button>
+                                    </div>
+                                {:else}
+                                    <div class="gov-actions">
+                                        <button class="ghost" on:click={() => openGovChat(pending)}>View in chat</button>
+                                        <button class="ghost" on:click={() => resolveGovernancePending(pending, false)} disabled={pending.busy}>{pending.cancelLabel || "Deny"}</button>
+                                        <button class="ghost" on:click={() => askApproveAlways(pending)} disabled={pending.busy || pending.expired}>Approve always</button>
+                                        <button class="primary" on:click={() => resolveGovernancePending(pending, true)} disabled={pending.busy || pending.expired}>{pending.confirmLabel || "Approve once"}</button>
+                                    </div>
+                                    <p class="gov-consequence">Approve runs the proposed action once. Deny blocks it.</p>
+                                {/if}
+                            </article>
+                        {:else}
+                            {@const item = entry.ref}
+                            <article class="gov-card" class:unavailable={item.unavailable}>
+                                <div class="gov-card-head">
+                                    <strong>{permissionToolName(item.message) || "Approval needed"}</strong>
+                                    <span class="gov-badge">claude-cli</span>
+                                </div>
+                                <p class="gov-question">{item.message}</p>
+                                <dl class="gov-meta">
+                                    <div><dt>Session</dt><dd>{shortSessionId(notificationSessionId(item))}</dd></div>
+                                    <div><dt>Waiting</dt><dd>{timeAgo(new Date(item.receivedAt).toISOString())}</dd></div>
+                                </dl>
+                                {#if item.error}<p class="gov-error" role="alert">{item.error}</p>{/if}
+                                {#if item.unavailable}
+                                    <p class="gov-expired" role="alert">This request is no longer available — it expired or was already answered.</p>
+                                    <div class="gov-actions">
+                                        <button class="ghost" on:click={() => removePermissionItem(item)}>Remove</button>
+                                    </div>
+                                {:else}
+                                    <div class="gov-actions">
+                                        <button class="ghost" on:click={() => activate(item)}>View in chat</button>
+                                        <button class="ghost" on:click={() => resolvePermissionItem(item, "deny")} disabled={item.busy}>Deny</button>
+                                        <button class="primary" on:click={() => resolvePermissionItem(item, "allow")} disabled={item.busy}>Approve</button>
+                                    </div>
+                                    <p class="gov-consequence">Approve lets the tool run once. Deny blocks it. Terminal requests have no always-approve.</p>
+                                {/if}
+                            </article>
+                        {/if}
+                    {:else}
+                        {#if govLoading}<p class="gov-loading">Loading approvals…</p>{/if}
+                    {/each}
+                </div>
+            {/if}
+            {#if items.filter((item) => item.kind !== "governance").length}
+                {#each items.filter((item) => item.kind !== "governance") as item (item.id)}
+                    <button class="inbox-item" on:click={() => activate(item)}>
                         <span><strong>{item.title}</strong><p>{item.message}</p></span><i aria-hidden="true"></i>
                     </button>
                 {/each}
-            {:else}<p class="empty">No notifications.</p>{/if}
+            {:else if !governanceQueue.length && !govLoading}<p class="empty">No notifications.</p>{/if}
         </section>
     {/if}
     {#if toast}
@@ -291,7 +570,7 @@
             <div class="toast-head">
                 <div class="toast-icon"><svg viewBox="0 0 20 20" fill="none" width="17" height="17" aria-hidden="true"><path d="M10 2.5v9m0 3.5h.01M3.6 16.5h12.8c.8 0 1.3-.87.9-1.56L10.9 3.8a1.04 1.04 0 0 0-1.8 0L2.7 14.94c-.4.69.1 1.56.9 1.56Z" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
                 <div class="toast-copy"><strong>{toast.title}</strong><p class:wrap={interaction}>{toast.message}</p></div>
-                <button class="dismiss" on:click|stopPropagation={() => (interaction ? respond("cancel") : remove(toast))} aria-label={interaction ? "Cancel" : "Dismiss notification"}><svg viewBox="0 0 16 16" fill="none" width="15" height="15"><path d="m4 4 8 8m0-8-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+                <button class="dismiss" on:click|stopPropagation={() => (toast.kind === "governance" ? closeToast() : interaction ? respond("cancel") : remove(toast))} aria-label={toast.kind === "governance" ? "Close notification" : interaction ? "Cancel" : "Dismiss notification"}><svg viewBox="0 0 16 16" fill="none" width="15" height="15"><path d="m4 4 8 8m0-8-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
             </div>
 
             {#if interaction?.type === "prompt"}
@@ -329,7 +608,45 @@
 <style>
     .ntfy-root { position: fixed; z-index: 200; top: 0; right: 0; color: var(--txt); font-family: var(--font-body); pointer-events: none; }
     .inbox-toggle { position: fixed; z-index: 61; right: 8px; bottom: 1px; display:flex; align-items:center; gap:3px; height:20px; padding:0 5px; border:0; border-radius:5px; background:transparent; color:var(--txt-2); font:11px var(--font-body); cursor:pointer; pointer-events:auto; }.inbox-toggle:hover,.inbox-toggle:focus-visible { outline:0; background:var(--overlay-2); color:var(--txt); }.inbox-toggle.has-unread { color:var(--txt); }.inbox-toggle span { min-width:13px; padding:0 3px; border-radius:999px; background:var(--overlay-3); text-align:center; }
-    .inbox-center { position:fixed; z-index:62; right:8px; bottom:56px; width:min(360px,calc(100vw - 24px)); max-height:min(480px,calc(100dvh - 80px)); overflow:auto; pointer-events:auto; border:1px solid var(--border-hi); border-radius:var(--r-lg); background:var(--bg-elevated); box-shadow:0 2px 8px rgba(0,0,0,.08); }.inbox-center header { display:flex; align-items:center; justify-content:space-between; padding:12px 13px; border-bottom:1px solid var(--border); font-size:13px; }.inbox-center header button { border:0; background:transparent; color:var(--txt-2); font:inherit; cursor:pointer; }.inbox-item { display:flex; width:100%; gap:9px; align-items:flex-start; padding:11px 13px; border:0; border-bottom:1px solid var(--border); background:transparent; color:var(--txt); text-align:left; cursor:pointer; }.inbox-item:hover { background:var(--overlay-2); }.inbox-item > span { min-width:0; flex:1; }.inbox-item i { width:6px; height:6px; margin-top:5px; border-radius:50%; background:var(--txt-2); }.inbox-item.governance i { background:var(--txt); }.empty { margin:0; padding:20px 13px; color:var(--txt-2); font-size:12px; }
+    .inbox-center { position:fixed; z-index:62; right:8px; bottom:56px; width:min(360px,calc(100vw - 24px)); max-height:min(480px,calc(100dvh - 80px)); overflow:auto; pointer-events:auto; border:1px solid var(--border-hi); border-radius:var(--r-lg); background:var(--bg-elevated); box-shadow:0 2px 8px rgba(0,0,0,.08); }.inbox-center header { display:flex; align-items:center; justify-content:space-between; padding:12px 13px; border-bottom:1px solid var(--border); font-size:13px; }.inbox-center header button { border:0; background:transparent; color:var(--txt-2); font:inherit; cursor:pointer; }.inbox-item { display:flex; width:100%; gap:9px; align-items:flex-start; padding:11px 13px; border:0; border-bottom:1px solid var(--border); background:transparent; color:var(--txt); text-align:left; cursor:pointer; }.inbox-item:hover { background:var(--overlay-2); }.inbox-item > span { min-width:0; flex:1; }.inbox-item i { width:6px; height:6px; margin-top:5px; border-radius:50%; background:var(--txt-2); }.empty { margin:0; padding:20px 13px; color:var(--txt-2); font-size:12px; }
+
+    /* ── Governance approvals ─────────────────────────────────────── */
+    /* One queue, oldest first: cognitive-governance confirmations
+       (fetched, durable) and claude-cli permission requests (pushed,
+       in-memory). A pending decision is never dismissed by viewing it,
+       clearing the inbox, or reading its session — only a resolution
+       removes it. */
+    .gov-section { border-bottom: 1px solid var(--border); }
+    .gov-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 13px 4px; font-size: 12px; }
+    .gov-section-head strong { font-size: 12.5px; }
+    .gov-section-head button { border: 0; background: transparent; color: var(--txt-2); font: inherit; cursor: pointer; }
+    .gov-section-head button:disabled { opacity: .5; cursor: default; }
+    .gov-card { padding: 11px 13px 12px; border-bottom: 1px solid var(--border); }
+    .gov-card:last-child { border-bottom: 0; }
+    .gov-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .gov-card-head strong { font-size: 13px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+    .gov-badge { flex: 0 0 auto; padding: 1px 6px; border: 1px solid var(--border-hi); border-radius: 999px; color: var(--txt-2); font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+    .gov-question { margin: 6px 0 0; color: var(--txt); font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
+    .gov-reason { margin: 4px 0 0; color: var(--txt-2); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+    .gov-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; font-size: 11.5px; }
+    .gov-meta div { display: flex; gap: 4px; }
+    .gov-meta dt { color: var(--txt-2); }
+    .gov-meta dd { margin: 0; color: var(--txt); }
+    .gov-signature { display: block; margin: 8px 0 0; padding: 7px 9px; border-radius: var(--r-md, 9px); background: var(--overlay-2); color: var(--txt); font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .gov-params { width: 100%; margin: 8px 0 0; border-collapse: collapse; font-size: 11.5px; }
+    .gov-params th, .gov-params td { padding: 3px 0; border-top: 1px solid var(--border); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+    .gov-params th { padding-right: 8px; color: var(--txt-2); font-weight: 600; white-space: nowrap; }
+    .gov-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+    .gov-actions button { padding: 7px 12px; border-radius: var(--r-md, 9px); border: 1px solid transparent; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .gov-actions button:disabled { opacity: .5; cursor: default; }
+    .gov-actions .ghost { border-color: var(--border-hi); background: transparent; color: var(--txt-2); }
+    .gov-actions .ghost:hover:not(:disabled) { background: var(--overlay-2); color: var(--txt); }
+    .gov-actions .primary { background: var(--accent); color: var(--accent-txt, #fff); }
+    .gov-actions .primary:hover:not(:disabled) { filter: brightness(1.07); }
+    .gov-consequence, .gov-always-note { margin: 8px 0 0; color: var(--txt-2); font-size: 11.5px; line-height: 1.4; }
+    .gov-error, .gov-expired { margin: 8px 0 0; padding-left: 8px; border-left: 2px solid var(--accent); color: var(--txt); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+    .gov-loading { margin: 0; padding: 8px 13px 12px; color: var(--txt-2); font-size: 12px; }
+
     .toast { position: fixed; top: calc(var(--safe-top, 0px) + 60px); right: 18px; width: min(360px, calc(100vw - 36px)); padding: 13px 13px 0; border: 1px solid var(--border-hi); border-radius: var(--r-lg); background: var(--bg-elevated); box-shadow: 0 2px 8px rgba(0,0,0,.08); cursor: pointer; pointer-events: auto; overflow: hidden; animation: enter 240ms ease-out both; }
     .toast.interactive { cursor: default; padding-bottom: 13px; }
     .toast-head { display: flex; gap: 11px; align-items: flex-start; }

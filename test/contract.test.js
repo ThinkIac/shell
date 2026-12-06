@@ -105,6 +105,38 @@ describe('contrato do ThinkIac Shell', () => {
 })
 describe('contrato de entrega do chat', () => { test('preserva o eco otimista durante reconexão e exige aceite explícito', () => { const shell = read('../views/Index.svelte'); expect(shell).toMatch(/const hasLocalEcho = cached\?\.some/); expect(shell).toMatch(/\(staleStreaming \|\| state.loadingMap\[sid\]\) && !hasLocalEcho/); expect(shell).toMatch(/if \(!cached\?\.length\)/); expect(shell).toMatch(/!r\?\.accepted && !r\?\.queued && !r\?\.forwarded/) }) })
 
+describe('painel flutuante de governança (NtfyInbox)', () => {
+  test('liga o sino da central e expõe a fila de aprovações', () => {
+    const overlays = read('../views/components/shell/ShellOverlays.svelte')
+    const inbox = read('../views/components/NtfyInbox.svelte')
+    expect(overlays).toContain('<NtfyInbox bind:centerOpen={notificationCenterOpen} showToggle')
+    expect(inbox).toContain('Approvals pending')
+    expect(inbox).toContain('governanceQueue')
+    expect(inbox).toContain('unreadCount = items.length + govPending.length')
+  })
+  test('resolve decisões de governança pelo caminho real', () => {
+    const inbox = read('../views/components/NtfyInbox.svelte')
+    expect(inbox).toContain('"/confirmations/pending", "GET", null, "cognitive-governance"')
+    expect(inbox).toContain('"/confirmations/resolve"')
+    expect(inbox).toContain('decisionId: pending.id, approved')
+    expect(inbox).toContain('"/policy", "POST", { sessionId: pending.sessionId, mode: "auto" }')
+    expect(inbox).toContain('"/permission/resolve", "POST", { request_id: item.requestId, session_id: sessionId, decision }')
+  })
+  test('nunca dispensa uma decisão pendente sem resolução', () => {
+    const inbox = read('../views/components/NtfyInbox.svelte')
+    expect(inbox).toContain('items = items.filter((item) => item.kind === "governance")')
+    expect(inbox).toContain('item.interaction || item.kind === "governance" || notificationSessionId(item) !== sessionId')
+    expect(inbox).toContain('if (notification?.kind !== "governance") await remove(notification)')
+    expect(inbox).toContain('toast.kind === "governance" ? closeToast()')
+  })
+  test('mostra pendente expirado após restart sem escondê-lo', () => {
+    const inbox = read('../views/components/NtfyInbox.svelte')
+    expect(inbox).toContain('Expired after a server restart')
+    expect(inbox).toContain('isExpiredError(message)')
+    expect(inbox).toContain('disabled={pending.busy || pending.expired}')
+  })
+})
+
 describe('controles externos do sidebar desktop', () => {
   test('mantém a seta externa acima da área principal', () => {
     const sidebar = read('../views/Sidebar.svelte')
