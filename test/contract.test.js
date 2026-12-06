@@ -114,3 +114,21 @@ describe('controles externos do sidebar desktop', () => {
     expect(shell).toMatch(/\.main-area\s*\{[^}]*z-index:\s*20;/s)
   })
 })
+
+describe('sessão fixada no Widget de Sessões', () => {
+  test('a default aparece no topo, fora da paginação, e nunca é apagada', () => {
+    const sessions = read('../views/Sessions.svelte')
+    const pinned = read('../views/lib/pinned_session.js')
+    expect(pinned).toContain("export const DEFAULT_SESSION_ID = 'default'")
+    expect(pinned).toContain('export function isDefaultSession')
+    expect(pinned).toContain('export function splitPinnedSession')
+    expect(pinned).toContain('export function pinnedSessionPlaceholder')
+    expect(sessions).toContain("from './lib/pinned_session.js'")
+    expect(sessions).toContain('splitPinnedSession(sessions)')
+    expect(sessions).toContain('pinnedSessionPlaceholder()')
+    expect(sessions).toContain('Sessão fixa')
+    expect(sessions).toContain('class="pinned-session"')
+    expect(sessions).toContain('isDefaultSession({ id: sessionId })')
+    expect(sessions).not.toContain('deleteSession(pinnedSession')
+  })
+})
