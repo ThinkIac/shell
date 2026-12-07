@@ -12,6 +12,7 @@
      * @type {Object | Object[]}
      */
     export let steps = [];
+    export let allowEscape = true;
   
     // ─── Estado interno de navegação e acúmulo ────────────────────────────────
   
@@ -44,7 +45,7 @@
     $: maxSelect        = currentStepConfig.maxSelect || 0;
     $: placeholder      = currentStepConfig.placeholder || 'Digite aqui…';
     $: confirmLabel     = currentStepConfig.confirmLabel || 'Confirmar';
-    $: cancelLabel      = currentStepConfig.cancelLabel || 'Cancel';
+    $: cancelLabel      = currentStepConfig.cancelLabel || 'Cancelar';
     $: destructive      = currentStepConfig.destructive || false;
     $: ratingMax        = currentStepConfig.ratingMax || 5;
     $: escapeLinkLabel  = currentStepConfig.escapeLinkLabel || 'Responder em texto';
@@ -142,7 +143,7 @@
                 text: formattedPayload,
                 responses: [...stepResponses],
                 acknowledge: () => { submitted = true; submitting = false; submitError = ''; },
-                reject: (error) => { submitting = false; submitError = error || 'Could not submit the response. Please try again.'; },
+                reject: (error) => { submitting = false; submitError = error || 'Não foi possível registrar a resposta. Tente novamente.'; },
             });
         }
     }
@@ -176,8 +177,8 @@
 
     // Label do botão de avançar/confirmar
     $: isLastStep = currentStepIndex >= normalizedSteps.length - 1;
-    $: advanceLabel = submitted ? 'Submitted' : (isLastStep ? 'Confirm' : 'Next');
-    $: advanceLabelPrompt = submitted ? 'Submitted' : (isLastStep ? 'Send' : 'Next');
+    $: advanceLabel = submitted ? 'Enviado' : (isLastStep ? 'Confirmar' : 'Avançar');
+    $: advanceLabelPrompt = submitted ? 'Enviado' : (isLastStep ? 'Enviar' : 'Avançar');
 </script>
   
 {#if type !== null}
@@ -204,7 +205,7 @@
         {#if command}
             <div class="si-command">
                 <div class="si-command-head">
-                    <span class="si-command-tag">Action</span>
+                    <span class="si-command-tag">Ação</span>
                     <code class="si-command-name">{command.command || command.tool}</code>
                     {#if command.target && command.target !== command.command}
                         <span class="si-command-target">{command.target}</span>
@@ -220,7 +221,7 @@
                         {/each}
                     </dl>
                 {:else}
-                    <p class="si-params-empty">no parameters</p>
+                    <p class="si-params-empty">sem parâmetros</p>
                 {/if}
             </div>
         {/if}
@@ -273,7 +274,7 @@
                             <input
                                 class="si-custom-input"
                                 type="text"
-                                placeholder="Enter your response…"
+                                placeholder="Digite sua resposta…"
                                 bind:value={customText}
                                 disabled={submitted}
                             />
@@ -304,7 +305,7 @@
                     {advanceLabel}
                 </button>
                 {#if !submitted}
-                    <button class="si-escape" on:click={handleEscape}>{escapeLinkLabel}</button>
+                    {#if allowEscape}<button class="si-escape" on:click={handleEscape}>{escapeLinkLabel}</button>{/if}
                 {/if}
             </div>
   
@@ -338,7 +339,7 @@
                     {advanceLabelPrompt}
                 </button>
                 {#if !submitted}
-                    <button class="si-escape" on:click={handleEscape}>{escapeLinkLabel}</button>
+                    {#if allowEscape}<button class="si-escape" on:click={handleEscape}>{escapeLinkLabel}</button>{/if}
                 {/if}
             </div>
   
@@ -363,7 +364,7 @@
             </div>
             {#if !submitted}
                 <div class="si-actions si-actions-center">
-                    <button class="si-escape" on:click={handleEscape}>{escapeLinkLabel}</button>
+                    {#if allowEscape}<button class="si-escape" on:click={handleEscape}>{escapeLinkLabel}</button>{/if}
                 </div>
             {/if}
   
@@ -373,7 +374,7 @@
                 class="si-rating"
                 on:mouseleave={() => { hoverRating = 0; }}
                 role="group"
-                aria-label="Rating from 1 to {ratingMax}"
+                aria-label="Avaliação de 1 a {ratingMax}"
             >
                 {#each Array(ratingMax) as _, i}
                     {@const val = i + 1}
@@ -382,7 +383,7 @@
                         type="button"
                         class="si-star"
                         class:active
-                        aria-label="Give {val} stars"
+                        aria-label="Dar nota {val}"
                         disabled={submitted}
                         on:mouseenter={() => { hoverRating = val; }}
                         on:click={() => { rating = val; }}
@@ -415,7 +416,7 @@
                     {advanceLabel}
                 </button>
                 {#if !submitted}
-                    <button class="si-escape" on:click={handleEscape}>{escapeLinkLabel}</button>
+                    {#if allowEscape}<button class="si-escape" on:click={handleEscape}>{escapeLinkLabel}</button>{/if}
                 {/if}
             </div>
         {/if}

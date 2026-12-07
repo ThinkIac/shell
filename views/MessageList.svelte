@@ -1,15 +1,24 @@
+<script context="module">
+    import { registerRenderer } from "./lib/renderers.js";
+
+    registerRenderer("beat-maker", () => import("../../beat-maker/views/ChatPlayer.svelte"));
+</script>
+
 <script>
+    import { messageKey } from "./lib/chat_state.js";
     import { tick, createEventDispatcher, onDestroy } from "svelte";
     import { api } from "./api";
     import DynamicBlock from "./components/DynamicBlock.svelte";
     import SigmaLoader from "./components/SigmaLoader.svelte";
     import Attachments from "./components/Attachments.svelte";
     import FilePreview from "./components/FilePreview.svelte";
+    import ProgressMessage from "./components/ProgressMessage.svelte";
     import MessageActions from "./components/MessageActions.svelte";
     import {
         registryVersion,
     } from "./lib/renderers.js";
     import { renderMarkdown } from "./lib/markdown.js";
+    import { enhanceLiveImages } from "./lib/live_images.js";
     import { parseMessageBlocks } from "./lib/message_blocks.js";
     import { formatMessageTime, messageTimestamp } from "./lib/message_time.js";
 
@@ -20,6 +29,7 @@
     export let agentName = "Agent";
 
     const dispatch = createEventDispatcher();
+    $: latestProgressIndex = history.reduce((last, message, index) => message.role === "assistant" && message.kind === "progress" ? index : last, -1);
     let scrollEl;
     let previewPath = "";
 
@@ -416,7 +426,7 @@
     on:scroll={onScroll}
 >
     <div class="msgs" class:mobile={isMobile}>
-        {#each history as msg, idx (idx)}
+        {#each history as msg, idx (messageKey(msg))}
             {@const htmlContent =
                 msg.role === "assistant" && !msg.streaming
                     ? extractHtml(msg.content)
@@ -491,7 +501,7 @@
                                  timeline of reasoning -> tools -> step notes. -->
                             <div class="think" class:is-streaming={msg.streaming}>
                                 <div class="think-head static">
-                                    {#if msg.streaming}
+                                    {#if msg.streaming && idx === history.length - 1}
                                         <SigmaLoader size={11} color="var(--txt)" variant="wave" />
                                     {/if}
                                 </div>
@@ -647,7 +657,9 @@
                             </div>
                         {/if}
 
-                        {#if textContent}
+                        {#if textContent && msg.kind === "progress"}
+                            <ProgressMessage text={textContent} title={msg.progressTitle} latest={idx === latestProgressIndex} />
+                        {:else if textContent}
                             {#if hasSteps || hasReasoning}
                                     <div class="answer-divider" aria-hidden="true">
                                     <span></span><small>Answer</small><span></span>
@@ -661,6 +673,7 @@
                             <div
                                 class="assistant-content md"
                                 class:streaming={msg.streaming}
+                                use:enhanceLiveImages
                                 on:click={openWorkspaceLink}
                             >
                                 {#each parsed.blocks as block, blockIndex}
@@ -687,7 +700,7 @@
                                                         .content}</code
                                                 ></pre>
                                         </div>
-                                    {:else}
+                                    {:else if parsed.openBlock.type !== "beat-maker"}
                                         <DynamicBlock
                                             type={parsed.openBlock.type}
                                             source={parsed.openBlock.content}
@@ -785,7 +798,7 @@
                                         >{getHtmlTitle(htmlContent)}</span
                                     >
                                     <span class="file-meta"
-                                        >Click to open preview</span
+                                        >Clique para abrir preview</span
                                     >
                                 </div>
                                 <div class="file-arrow">
@@ -811,7 +824,7 @@
             </div>
         {/each}
 
-        {#if loading && (history.length === 0 || history[history.length - 1]?.role === "user")}
+        {#if loading && !history[history.length - 1]?.streaming}
             <div class="msg-row assistant">
                 <div class="think is-streaming">
                     <div class="think-head static">
@@ -833,7 +846,7 @@
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
             <path d="M12 5v14M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span>New message</span>
+        <span>Nova mensagem</span>
     </button>
 {/if}
 </div>
@@ -1857,6 +1870,22 @@
         margin: 0.5em 0;
         border: 0.75px solid var(--border);
         display: block;
+    }
+    :global(.md img.live-image-source) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        pointer-events: none;
+    }
+    :global(.md .live-image-canvas) {
+        display: block;
+        width: auto;
+        max-width: 100%;
+        height: auto;
+        margin: 0.5em 0;
+        border: 0.75px solid var(--border);
+        border-radius: 9px;
     }
     :global(.md table) {
         width: 100%;

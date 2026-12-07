@@ -1,7 +1,7 @@
 {
   "name": "shell",
   "version": "1.0.0",
-  "description": "Shell principal agnóstico do ThinkIac para apps, agentes e serviços",
+  "description": "Shell principal agn\u00f3stico do ThinkIac para apps, agentes e servi\u00e7os",
   "type": "module",
   "logosDependencies": {
     "file-manager": "*",
@@ -18,11 +18,17 @@
         "source": "views/Index.svelte"
       }
     ],
+    "settingsTab": {
+      "id": "shell",
+      "label": "Shell",
+      "view": "Settings",
+      "order": 90
+    },
     "desktopWidget": {
       "id": "chat",
       "label": "Chat",
       "component": "shell__DesktopChat",
-      "description": "Chat do agente selecionável, disponível diretamente no Desktop.",
+      "description": "Chat do agente selecion\u00e1vel, dispon\u00edvel diretamente no Desktop.",
       "order": 0,
       "defaultEnabled": true
     }

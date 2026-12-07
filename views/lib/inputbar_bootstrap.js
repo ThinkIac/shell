@@ -1,10 +1,7 @@
 // inputbar_bootstrap.js — registry das entradas da InputBar, no mesmo espírito
 // de menu_bootstrap.js (Sidebar) e widget_bootstrap.js (blocos de markdown).
 //
-// ── As duas naturezas ──────────────────────────────────────────────────
-//
-// Tudo que aparece na InputBar é uma de duas coisas, e a diferença não é
-// estética — muda onde fica, o que mostra e quanto dura:
+// As entradas da InputBar têm três formas de apresentação:
 //
 //   kind: "action"  verbo. Faz algo AGORA (anexar, gravar voz, abrir uma
 //                   view). Mostra só o ícone. Vive à ESQUERDA da barra:
@@ -14,13 +11,15 @@
 //                   processada (modelo, modo de aprovação). Precisa
 //                   mostrar rótulo + valor atual, e persiste na sessão.
 //                   Vive numa caixa única colada ao botão de enviar.
+//   kind: "floating" botão contextual no canto superior direito. O trigger
+//                    "busy-send" oferece a janela após um envio aceito em turno ativo.
 //
 // Um pacote declara no package.json:
 //
 //   "manifest": {
 //     "inputbar": {
 //       "id": "governanca",
-//       "kind": "state",      // "action" (padrão) | "state"
+//       "kind": "state",      // "action" (padrão) | "state" | "floating"
 //       "label": "Governança",
 //       "hint": "Modo de aprovação da sessão",
 //       "view": true,         // abre a view do pacote numa caixa própria
@@ -94,7 +93,7 @@ const NATIVE_ENTRIES = [
         native: "specialist",
         kind: "state",
         label: "Specialist",
-        hint: "Prompt, tools and model for this session",
+        hint: "Ativação e especialista da sessão",
     },
 ];
 
@@ -158,6 +157,17 @@ function reconcile(entries) {
     overridesStore.set(next);
 }
 
+async function inputBarActionAvailable(path, request = fetch) {
+    if (!path) return true;
+    if (typeof path !== "string" || !/^\/[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/i.test(path)) return false;
+    try {
+        const response = await request(path, { cache: "no-store", signal: AbortSignal.timeout(3000) });
+        return response.ok && (await response.json())?.available === true;
+    } catch {
+        return false;
+    }
+}
+
 /** Descobre entradas de InputBar declaradas por pacotes (manifest.inputbar). */
 export async function bootstrapInputBarEntries() {
     // Reidrata também quando o módulo veio do SSR.
@@ -175,12 +185,22 @@ export async function bootstrapInputBarEntries() {
     if (!Array.isArray(apps)) apps = [];
 
     const entries = [];
-    for (const app of apps) {
+    // A declaração pode chegar antes de o runtime montar a rota do pacote.
+    const available = await Promise.all(apps.map(app => inputBarActionAvailable(app?.inputbar?.availability)));
+    for (const [index, app] of apps.entries()) {
         const cfg = app?.inputbar;
-        if (!cfg?.id) continue;
+        if (!cfg?.id || !available[index]) continue;
         entries.push({
             id: `pkg:${cfg.id}`,
-            kind: cfg.kind === "state" ? "state" : "action",
+            kind: cfg.kind === "state" ? "state" : cfg.kind === "floating" ? "floating" : "action",
+            trigger: cfg.trigger || null,
+            settingsLabel: cfg.settingsLabel || cfg.title || app.name || cfg.id,
+            defaultActivity: cfg.defaultActivity === true,
+            windowActions: cfg.kind === "floating" && Array.isArray(cfg.windowActions)
+                ? cfg.windowActions.filter(action => typeof action?.id === "string" && action.id &&
+                    typeof action.label === "string" && action.label && typeof action.iconPath === "string" && action.iconPath)
+                : [],
+            title: cfg.title || app.name || cfg.label || cfg.id,
             label: cfg.label || app.name || cfg.id,
             // Ícone real do pacote (raster ou svg inline), nunca emoji.
             icon: app.icon || null,
@@ -221,7 +241,18 @@ function ordenar(entries, ov) {
 /** Ações visíveis, na ordem do usuário. */
 export const actionEntries = derived(
     [entriesStore, overridesStore],
-    ([$entries, $ov]) => ordenar($entries.filter((e) => e.kind !== "state"), $ov),
+    ([$entries, $ov]) => ordenar($entries.filter((e) => e.kind === "action"), $ov),
+);
+
+/** Janelas abertas a partir de ações contextuais do compositor. */
+export const floatingEntries = derived(
+    [entriesStore, overridesStore],
+    ([$entries, $ov]) => ordenar($entries.filter((e) => e.kind === "floating" && e.url), $ov),
+);
+
+/** Atividades que podem ser oferecidas durante um turno ativo. */
+export const busyActivities = derived(floatingEntries,
+    ($entries) => $entries.filter((entry) => entry.trigger === "busy-send"),
 );
 
 /** Controles de estado visíveis — a caixa única colada ao botão de enviar. */

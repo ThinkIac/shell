@@ -7,6 +7,8 @@
     // (o open:app é tratado pela ponte global do bus.js).
     import { createEventDispatcher, onMount } from "svelte";
 
+    import { applyThemeToDocument } from "../theme.js";
+
     export let url;              // URL da view do pacote (vinda do registry/propMap)
     export let source = "";      // conteúdo do bloco markdown
     export let title = "widget"; // usado como iframe title (a11y)
@@ -57,22 +59,24 @@
         }
     }
 
-    function sendShellContext() {
-        iframeEl?.contentWindow?.postMessage({
+    function syncFrameTheme(frame, currentTheme) {
+        const mode = currentTheme === "light" ? "light" : "dark";
+        const targetDocument = frame.contentDocument;
+        if (targetDocument?.head) applyThemeToDocument(targetDocument, mode);
+        frame.contentWindow?.postMessage({
             source: "thinkiac-shell",
             type: "shell:context",
-            detail: { theme: theme === "light" ? "light" : "dark" },
+            detail: { theme: mode },
         }, window.location.origin);
     }
 
-    $: if (iframeEl && theme) sendShellContext();
+    $: if (iframeEl) syncFrameTheme(iframeEl, theme);
 
     // Cleanup no return do onMount (só cliente): no SSR o Svelte roda onDestroy
     // ao fim do render e `window` não existe no servidor.
     onMount(() => {
         const onThemeChanged = (event) => {
             theme = event.detail === "light" ? "light" : "dark";
-            sendShellContext();
         };
         window.addEventListener("message", onMessage);
         window.addEventListener("think:theme-changed", onThemeChanged);
@@ -92,8 +96,9 @@
         {src}
         {title}
         scrolling="no"
-        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"
-        on:load={sendShellContext}
+        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+        style:color-scheme={theme}
+        on:load={() => syncFrameTheme(iframeEl, theme)}
     ></iframe>
 </div>
 

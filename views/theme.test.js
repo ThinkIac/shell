@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { applyGeneratedThemeToDocument } from "./theme.js";
+import { persistTheme, readTheme } from "./lib/workspace-theme.js";
 
 function fakeDocument() {
     const nodes = new Map();
@@ -44,4 +45,23 @@ test("não aplica payload incompleto", () => {
     assert.equal(applyGeneratedThemeToDocument(document, "", "css"), false);
     assert.equal(applyGeneratedThemeToDocument(document, "theme", ""), false);
     assert.equal(document.getElementById("thinkiac-generated-theme"), null);
+});
+
+test("mantém a chave legada sincronizada durante a migração", () => {
+    const previousStorage = globalThis.localStorage;
+    const entries = new Map([["agent:theme", "light"]]);
+    globalThis.localStorage = {
+        getItem(key) { return entries.get(key) ?? null; },
+        setItem(key, value) { entries.set(key, value); },
+    };
+    try {
+        assert.equal(readTheme(), "light");
+        assert.equal(entries.get("think:theme"), "light");
+        assert.equal(persistTheme("dark"), "dark");
+        assert.equal(entries.get("think:theme"), "dark");
+        assert.equal(entries.get("agent:theme"), "dark");
+    } finally {
+        if (previousStorage === undefined) delete globalThis.localStorage;
+        else globalThis.localStorage = previousStorage;
+    }
 });

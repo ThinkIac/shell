@@ -1,20 +1,29 @@
 <script>
-    import MobileHeader from "./components/shell/MobileHeader.svelte";
-    import ShellOverlays from "./components/shell/ShellOverlays.svelte";
-    import ConversationPanel from "./components/shell/ConversationPanel.svelte";
-    import ComposerArea from "./components/shell/ComposerArea.svelte";
-    import { createShellControllers } from './controllers/index.js';
-
-    import { createHistoryMessages } from "./lib/history_messages.js";
+    import { newMessageId, messageId, streamingIndex, ensureAssistant, confirmUserMessage, mergeHistorySnapshot } from "./lib/chat_state.js";
+    import { insertAssistantUpdate } from './lib/turn_update.js';
     import { retryTurnInput } from './lib/retry-turn.js';
     import { onMount, tick } from "svelte";
+    import Dialogs from "../../ui-dialogs/views/components/Dialogs.svelte";
+    import SessionEvidence from "./SessionEvidence.svelte";
+    import ModalSheet from "../../ui-dialogs/views/components/ModalSheet.svelte";
     import { FILE_MANAGER_PREVIEW_EVENT, filePreviewUrl } from "../../file-manager/views/lib/protocol.js";
 
     import Sidebar from "./Sidebar.svelte";
+    import MessageList from "./MessageList.svelte";
+    import Canvas from "./Canvas.svelte";
     import SessionTabs from "./SessionTabs.svelte";
 
-    import AppSurface from "./components/shell/AppSurface.svelte";
+    import StructuredInput from "./components/StructuredInput.svelte";
+    import EngineerSpec from "./components/EngineerSpec.svelte";
+    import SigmaLoader from "./components/SigmaLoader.svelte";
     import GlobalLoading from "./components/GlobalLoading.svelte";
+    import ActivitySlot from "./components/ActivitySlot.svelte";
+    import InputBar from "./InputBar.svelte";
+    import FloatingAddon from "./components/FloatingAddon.svelte";
+    import { busyActivities } from "./lib/inputbar_bootstrap.js";
+    import { getActivityPreferenceKey, selectBusyActivity } from "./lib/busy_activity.js";
+    import NotifyOptIn from "./components/NotifyOptIn.svelte";
+    import NtfyInbox from "./components/NtfyInbox.svelte";
 
     import { api } from "./api";
     import {
@@ -41,7 +50,9 @@
     import { createSessionActivationGuard } from "./lib/session_activation.js";
     import { closeAllAppTabs } from "./lib/app_tabs.js";
     import { moveTab, normalizeTabOrder } from "./lib/tab_groups.js";
+    import { copyMessageTiming } from "./lib/message_time.js";
     import { adjacentTabId, desktopShortcutAction, isEditableShortcutTarget, isTextEditingShortcut } from "./lib/desktop_shortcuts.js";
+    import { detachedShellUrl, OPEN_LOCAL_SHELL_WINDOW } from "./lib/window-click.js";
     import { isHostedByDesktop } from "./lib/desktop-host.js";
     import { installShellControlBridge } from "./lib/shell-control-bridge.js";
     import {
@@ -62,285 +73,43 @@
         restoreSessionState,
         clearSessionState,
     } from "./persistence.js";
+    import { THEME_REFRESH } from "./lib/workspace-theme.js";
     import { applyThemeToDocument, getTheme, setTheme, THEME_KEY } from "./theme.js";
     import { registerProfileScope } from "./lib/profiles_bootstrap.js";
     import { extractStructuredInput } from "./lib/structured_input.js";
 
-    const controllers = createShellControllers({
-        state: {
-            get activeAgentId() { return activeAgentId; },
-            set activeAgentId(value) { activeAgentId = value; },
-            get activeAppInfo() { return activeAppInfo; },
-            set activeAppInfo(value) { activeAppInfo = value; },
-            get activeIsApp() { return activeIsApp; },
-            set activeIsApp(value) { activeIsApp = value; },
-            get activeTab() { return activeTab; },
-            set activeTab(value) { activeTab = value; },
-            get agentId() { return agentId; },
-            set agentId(value) { agentId = value; },
-            get allTabs() { return allTabs; },
-            set allTabs(value) { allTabs = value; },
-            get app() { return app; },
-            set app(value) { app = value; },
-            get APP_LOAD_FALLBACK_MS() { return APP_LOAD_FALLBACK_MS; },
-            get appInfoOpen() { return appInfoOpen; },
-            set appInfoOpen(value) { appInfoOpen = value; },
-            get appInfoTarget() { return appInfoTarget; },
-            set appInfoTarget(value) { appInfoTarget = value; },
-            get appLoadingMap() { return appLoadingMap; },
-            set appLoadingMap(value) { appLoadingMap = value; },
-            get appLoadTimers() { return appLoadTimers; },
-            get appMenuOpen() { return appMenuOpen; },
-            set appMenuOpen(value) { appMenuOpen = value; },
-            get appRefreshingMap() { return appRefreshingMap; },
-            set appRefreshingMap(value) { appRefreshingMap = value; },
-            get appReloadKeys() { return appReloadKeys; },
-            set appReloadKeys(value) { appReloadKeys = value; },
-            get appTabs() { return appTabs; },
-            set appTabs(value) { appTabs = value; },
-            get bagError() { return bagError; },
-            set bagError(value) { bagError = value; },
-            get bagLoading() { return bagLoading; },
-            set bagLoading(value) { bagLoading = value; },
-            get bagSheetOpen() { return bagSheetOpen; },
-            set bagSheetOpen(value) { bagSheetOpen = value; },
-            get bagStatus() { return bagStatus; },
-            set bagStatus(value) { bagStatus = value; },
-            get busOffs() { return busOffs; },
-            set busOffs(value) { busOffs = value; },
-            get canGoBackMobile() { return canGoBackMobile; },
-            set canGoBackMobile(value) { canGoBackMobile = value; },
-            get canvasOpen() { return canvasOpen; },
-            set canvasOpen(value) { canvasOpen = value; },
-            get chatFeatureAvailability() { return chatFeatureAvailability; },
-            set chatFeatureAvailability(value) { chatFeatureAvailability = value; },
-            get chatInfoOpen() { return chatInfoOpen; },
-            set chatInfoOpen(value) { chatInfoOpen = value; },
-            get chatMenuMessage() { return chatMenuMessage; },
-            set chatMenuMessage(value) { chatMenuMessage = value; },
-            get chatMenuMessageTimer() { return chatMenuMessageTimer; },
-            set chatMenuMessageTimer(value) { chatMenuMessageTimer = value; },
-            get chatMenuOpen() { return chatMenuOpen; },
-            set chatMenuOpen(value) { chatMenuOpen = value; },
-            get chatRefreshing() { return chatRefreshing; },
-            set chatRefreshing(value) { chatRefreshing = value; },
-            get composerDockHeight() { return composerDockHeight; },
-            set composerDockHeight(value) { composerDockHeight = value; },
-            get composerStage() { return composerStage; },
-            set composerStage(value) { composerStage = value; },
-            get cursorMap() { return cursorMap; },
-            set cursorMap(value) { cursorMap = value; },
-            get desktopHost() { return desktopHost; },
-            set desktopHost(value) { desktopHost = value; },
-            get desktopSession() { return desktopSession; },
-            set desktopSession(value) { desktopSession = value; },
-            get file() { return file; },
-            set file(value) { file = value; },
-            get floatingShell() { return floatingShell; },
-            set floatingShell(value) { floatingShell = value; },
-            get gestureOffs() { return gestureOffs; },
-            set gestureOffs(value) { gestureOffs = value; },
-            get globalLoading() { return globalLoading; },
-            set globalLoading(value) { globalLoading = value; },
-            get globalLoadingTimer() { return globalLoadingTimer; },
-            set globalLoadingTimer(value) { globalLoadingTimer = value; },
-            get handoff() { return handoff; },
-            set handoff(value) { handoff = value; },
-            get headerActionCatalog() { return headerActionCatalog; },
-            set headerActionCatalog(value) { headerActionCatalog = value; },
-            get history() { return history; },
-            set history(value) { history = value; },
-            get historyTruncated() { return historyTruncated; },
-            set historyTruncated(value) { historyTruncated = value; },
-            get iframeRefs() { return iframeRefs; },
-            get initialId() { return initialId; },
-            get isMobile() { return isMobile; },
-            set isMobile(value) { isMobile = value; },
-            get isOnline() { return isOnline; },
-            set isOnline(value) { isOnline = value; },
-            get lastMessage() { return lastMessage; },
-            set lastMessage(value) { lastMessage = value; },
-            get layoutReady() { return layoutReady; },
-            set layoutReady(value) { layoutReady = value; },
-            get listen() { return listen; },
-            set listen(value) { listen = value; },
-            get listRef() { return listRef; },
-            set listRef(value) { listRef = value; },
-            get loadingFullHistory() { return loadingFullHistory; },
-            set loadingFullHistory(value) { loadingFullHistory = value; },
-            get loadingMap() { return loadingMap; },
-            set loadingMap(value) { loadingMap = value; },
-            get message() { return message; },
-            set message(value) { message = value; },
-            get mobileForwardNavigation() { return mobileForwardNavigation; },
-            set mobileForwardNavigation(value) { mobileForwardNavigation = value; },
-            get mobileHeaderCollapsed() { return mobileHeaderCollapsed; },
-            set mobileHeaderCollapsed(value) { mobileHeaderCollapsed = value; },
-            get mobileNavigation() { return mobileNavigation; },
-            set mobileNavigation(value) { mobileNavigation = value; },
-            get mobilePanel() { return mobilePanel; },
-            set mobilePanel(value) { mobilePanel = value; },
-            get nativeApp() { return nativeApp; },
-            set nativeApp(value) { nativeApp = value; },
-            get open() { return open; },
-            set open(value) { open = value; },
-            get pkg() { return pkg; },
-            set pkg(value) { pkg = value; },
-            get RECENT_SESSIONS_BATCH_SIZE() { return RECENT_SESSIONS_BATCH_SIZE; },
-            get recentSessions() { return recentSessions; },
-            set recentSessions(value) { recentSessions = value; },
-            get recentSessionsLoading() { return recentSessionsLoading; },
-            set recentSessionsLoading(value) { recentSessionsLoading = value; },
-            get recentSessionsRequested() { return recentSessionsRequested; },
-            set recentSessionsRequested(value) { recentSessionsRequested = value; },
-            get recentSessionsVisibleCount() { return recentSessionsVisibleCount; },
-            set recentSessionsVisibleCount(value) { recentSessionsVisibleCount = value; },
-            get reconcileGeneration() { return reconcileGeneration; },
-            set reconcileGeneration(value) { reconcileGeneration = value; },
-            get reconnecting() { return reconnecting; },
-            set reconnecting(value) { reconnecting = value; },
-            get reconnectTimer() { return reconnectTimer; },
-            set reconnectTimer(value) { reconnectTimer = value; },
-            get refreshTrigger() { return refreshTrigger; },
-            set refreshTrigger(value) { refreshTrigger = value; },
-            get rightSidebarCollapsed() { return rightSidebarCollapsed; },
-            set rightSidebarCollapsed(value) { rightSidebarCollapsed = value; },
-            get session() { return session; },
-            set session(value) { session = value; },
-            get sessionActivation() { return sessionActivation; },
-            get sessionCache() { return sessionCache; },
-            set sessionCache(value) { sessionCache = value; },
-            get sessionId() { return sessionId; },
-            set sessionId(value) { sessionId = value; },
-            get sessionPreferences() { return sessionPreferences; },
-            set sessionPreferences(value) { sessionPreferences = value; },
-            get shellControlApps() { return shellControlApps; },
-            set shellControlApps(value) { shellControlApps = value; },
-            get shellDesktopControl() { return shellDesktopControl; },
-            set shellDesktopControl(value) { shellDesktopControl = value; },
-            get shellEl() { return shellEl; },
-            set shellEl(value) { shellEl = value; },
-            get shellScope() { return shellScope; },
-            set shellScope(value) { shellScope = value; },
-            get showLoading() { return showLoading; },
-            set showLoading(value) { showLoading = value; },
-            get sidebarCollapsed() { return sidebarCollapsed; },
-            set sidebarCollapsed(value) { sidebarCollapsed = value; },
-            get statusModal() { return statusModal; },
-            set statusModal(value) { statusModal = value; },
-            get structuredProps() { return structuredProps; },
-            set structuredProps(value) { structuredProps = value; },
-            get system() { return system; },
-            set system(value) { system = value; },
-            get tabOrder() { return tabOrder; },
-            set tabOrder(value) { tabOrder = value; },
-            get tabs() { return tabs; },
-            set tabs(value) { tabs = value; },
-            get theme() { return theme; },
-            set theme(value) { theme = value; },
-            get title() { return title; },
-            set title(value) { title = value; },
-            get unreadMap() { return unreadMap; },
-            set unreadMap(value) { unreadMap = value; },
-            get url() { return url; },
-            set url(value) { url = value; },
-            get wasOffline() { return wasOffline; },
-            set wasOffline(value) { wasOffline = value; },
-        },
-        services: {
-            get CustomEvent() { return CustomEvent; },
-            get FILE_MANAGER_PREVIEW_EVENT() { return FILE_MANAGER_PREVIEW_EVENT; },
-            get adjacentTabId() { return adjacentTabId; },
-            get agentRuntime() { return agentRuntime; },
-            get api() { return api; },
-            get bootstrapBackgroundViews() { return bootstrapBackgroundViews; },
-            get bootstrapMenuItems() { return bootstrapMenuItems; },
-            get bootstrapMessageActions() { return bootstrapMessageActions; },
-            get bootstrapPackageWidgets() { return bootstrapPackageWidgets; },
-            get busEmit() { return busEmit; },
-            get busEmitLocal() { return busEmitLocal; },
-            get busOn() { return busOn; },
-            get clearComposerDraft() { return clearComposerDraft; },
-            get closeAllAppTabs() { return closeAllAppTabs; },
-            get closeAllChatTabs() { return closeAllChatTabs; },
-            get closeChatTab() { return closeChatTab; },
-            get createGestureRouter() { return createGestureRouter; },
-            get createIframeGestureBridge() { return createIframeGestureBridge; },
-            get createNewTopicWorkspace() { return createNewTopicWorkspace; },
-            get desktopShortcutAction() { return desktopShortcutAction; },
-            get disposeBackgroundViews() { return disposeBackgroundViews; },
-            get document() { return document; },
-            get extractAttachmentRefs() { return extractAttachmentRefs; },
-            get extractStructuredInput() { return extractStructuredInput; },
-            get fetch() { return fetch; },
-            get filePreviewUrl() { return filePreviewUrl; },
-            get getTheme() { return getTheme; },
-            get handleOpenCanvas() { return handleOpenCanvas; },
-            get headerActionMessage() { return headerActionMessage; },
-            get historyStateWithMobileDestination() { return historyStateWithMobileDestination; },
-            get installEdgeSwipeDetector() { return installEdgeSwipeDetector; },
-            get installNativeGestureBridge() { return installNativeGestureBridge; },
-            get installShellControlBridge() { return installShellControlBridge; },
-            get isEditableShortcutTarget() { return isEditableShortcutTarget; },
-            get isHostedByDesktop() { return isHostedByDesktop; },
-            get isTextEditingShortcut() { return isTextEditingShortcut; },
-            get localStorage() { return localStorage; },
-            get mergeAttachments() { return mergeAttachments; },
-            get mobileDestinationFromHistoryState() { return mobileDestinationFromHistoryState; },
-            get moveTab() { return moveTab; },
-            get navigator() { return navigator; },
-            get normalizeTabOrder() { return normalizeTabOrder; },
-            get publishBackgroundContext() { return publishBackgroundContext; },
-            get readSessionAgent() { return readSessionAgent; },
-            get restoreSessionState() { return restoreSessionState; },
-            get retryTurnInput() { return retryTurnInput; },
-            get sanitizeHistoryMessages() { return sanitizeHistoryMessages; },
-            get saveSessionState() { return saveSessionState; },
-            get setServerForwarder() { return setServerForwarder; },
-            get tick() { return tick; },
-            get window() { return window; },
-            get writeSessionAgent() { return writeSessionAgent; },
-        },
-    });
-
-    const {
-        recentSessionLabel, recentSessionMeta, handleRecentSessionsScroll, recentSessionInfiniteScroll,
-        openRecentSession, generateSessionId, handleSelectTab, handleNewSpecialistSession,
-        handleRenameTab, handleTogglePin, handleMoveTab, handleCloseTab,
-        handleCloseAllChats, handleSelectSession, handleSessionDelete, handleSelectChat,
-        handleCloseChat, isMobileDestinationAvailable, goBackMobile, goForwardMobile,
-        closeActiveMobileTab, mobileHome, abrirChatPorDeepLink, finishAppLoad,
-        handleOpenApp, handleSelectApp, handleCloseApp, handleCloseAllApps,
-        handleReorderApps, handleOpenSeparateWindow, reportEdgeError, reportEdgeRejection,
-        openLeft, openRight, closePanel, dismissMobileMenus,
-        refreshMobileChat, refreshMobileApp, enterMobileFullscreen, returnToLauncher,
-        openChatInfo, openBag, openArtifactLibrary, copyActiveSessionId,
-        buildAppDetails, openAppInfo, runHeaderAction, openCatalogAppInfo,
-        closeAppInfo, animateComposerToDock, handleDesktopShortcut, processAssistantMessage,
-        onEscape, mountShell, loadFullHistory, handleResolvePermission,
-        handleMessageFeedback, handleStop, retryTimedOutTurn, send,
-        onStructuredSend,
-    } = controllers;
-
+    // ── GET params ───────────────────────────────────────────────────
     export let open; // "chat" | "app" | "result" | "path" — deep-link vindo de notificação push (ver packages/ntfy/AGENT.md)
     export let session; // sessionId para open=chat
     export let listen; // "1" solicita ditado nativo após a Shell montar
     export let app; // id do app (getActiveApps/getPackageViews) para open=app
     export let url; // caminho interno para open=path
     export let title; // rótulo opcional para open=path
+    // open=result: um job de pacote terminou. Se `file` foi produzido e o
+    // File Manager está instalado, abre o app de arquivos com o arquivo
+    // selecionado; senão abre o próprio app do pacote (`pkg`) na tela de
+    // resultado. Usado pela notificação de "pronto" do cnpj-search.
     export let pkg; // nome do pacote de origem (ex.: "cnpj-scraper")
     export let file; // caminho relativo do resultado (ex.: "uploads/companies/x.csv")
+    // appId identifica a instalação e não representa geometria da tela.
     export let appId;
+    // Mensagem entregue pelo compositor leve do Desktop quando o Shell ainda
+    // não existia. Se já havia uma janela, ela chega por postMessage abaixo.
     export let handoff;
     export let desktopSession;
     export let agentId;
+    // Coordenada persistente atribuída pelo Desktop. Sem ela, o Shell segue
+    // standalone e usa a chave histórica, para não quebrar quem o abre direto.
     export let workspaceId;
     export let shellId;
     export let surface;
-    $: floatingShell = surface === "floating-shell";
+    $: floatingShell = surface === "floating-shell" || surface === "detached";
 
+    // ── Tema (black default / white) ─────────────────────────────────
     let theme = "dark";
     let desktopHost = false;
+    $: detachedApp = surface === "detached" && (open === "app" || open === "path");
+    let detachedAppError = false;
     let nativeApp = false;
     let shellDesktopControl = null;
     let shellControlApps = [];
@@ -357,10 +126,17 @@
         anunciarTema();
     }
 
+    // outros componentes (ex: Apps.svelte, para variante de ícone por tema)
+    // não têm acesso a este `theme` local — avisa via window event em vez de
+    // introduzir um store global só pra isso.
     function anunciarTema() {
         window.dispatchEvent(new CustomEvent("think:theme-changed", { detail: theme }));
     }
 
+    // O tema é um escopo de perfil de configuração: cada perfil carrega o
+    // próprio. Trocar de perfil reescreve a chave e chama este hydrate, que é
+    // quem repinta a UI (a variável reativa do tema vive aqui) e avisa os
+    // iframes. Registrado no corpo do módulo, junto com os outros escopos.
     registerProfileScope({
         key: THEME_KEY,
         hydrate() {
@@ -369,21 +145,117 @@
         },
     });
 
+    // ── Loading screen ──────────────────────────────────────────────
+    // A Shell já é entregue renderizada pelo servidor. Não pode iniciar com
+    // uma camada que captura toques e depender da hidratação para removê-la:
+    // no Runtime local, uma falha ou atraso de JavaScript deixava o chat
+    // permanentemente cinza e inutilizável. Carregamentos próprios dos
+    // conteúdos continuam tendo seus indicadores específicos.
+    // Cobre a primeira hidratação com o mesmo Sigma usado durante um restart.
+    // É removido no primeiro frame útil, antes que qualquer interação comece.
     let showLoading = true;
     let globalLoading = { active: false, id: null };
     let globalLoadingTimer = null;
+    // O cabeçalho mobile continua montado quando recolhido. Isso preserva seu
+    // estado e permite que os controles de tela cheia revelem a mesma superfície.
     let mobileHeaderCollapsed = false;
 
+    // O app Android usa este canal apenas como confirmação opcional de que a
+    // hidratação terminou. Fora da WebView, não há bridge e a Shell segue
+    // completamente independente dela.
+    function postEdgeStatus(payload) {
+        try {
+            const bridge = window.ThinkiacEdge;
+            if (bridge && typeof bridge.postMessage === "function") {
+                bridge.postMessage(JSON.stringify(payload));
+            }
+        } catch {
+            // A bridge nativa nunca pode impedir a Shell de iniciar.
+        }
+    }
+
+    function reportEdgeError(event) {
+        postEdgeStatus({
+            type: "error",
+            message: event?.message || "Erro JavaScript não identificado.",
+        });
+    }
+
+    function reportEdgeRejection(event) {
+        const reason = event?.reason;
+        postEdgeStatus({
+            type: "error",
+            message: reason?.message || String(reason || "Promise rejeitada sem detalhe."),
+        });
+    }
+
+    // ── Offline / reconnect ─────────────────────────────────────────
     let isOnline = true;
     let wasOffline = false;
     let reconnecting = false;
     let reconnectTimer = null;
 
+    function setGlobalLoading(detail = {}) {
+        const active = detail?.active !== false;
+        if (!active && detail?.id && globalLoading.id && detail.id !== globalLoading.id) return;
+        if (globalLoadingTimer) {
+            clearTimeout(globalLoadingTimer);
+            globalLoadingTimer = null;
+        }
+        globalLoading = active
+            ? { active: true, id: typeof detail.id === "string" ? detail.id : "global" }
+            : { active: false, id: null };
+        if (active) {
+            globalLoadingTimer = setTimeout(() => {
+                globalLoading = { active: false, id: null };
+                globalLoadingTimer = null;
+            }, 120000);
+        }
+    }
+
+    function processAssistantMessage(msg) {
+        if (msg.role === "assistant" && msg.content) {
+            const structured = extractStructuredInput(msg.content);
+            msg._structuredData = structured.steps;
+            msg.content = structured.content;
+            // A IA também pode anexar arquivos: o marcador vira anexo
+            // renderizado no lugar do texto cru.
+            const refs = extractAttachmentRefs(msg.content);
+            if (refs.attachments.length) {
+                msg.content = refs.content;
+                msg.attachments = mergeAttachments(
+                    msg.attachments,
+                    refs.attachments,
+                );
+            }
+        }
+        return msg;
+    }
+
+    function handleOnline() {
+        isOnline = true;
+        reconnecting = false;
+        if (reconnectTimer) {
+            clearInterval(reconnectTimer);
+            reconnectTimer = null;
+        }
+        if (wasOffline) {
+            wasOffline = false;
+            // Pequeno delay para o servidor estabilizar
+            setTimeout(() => {
+                loadSystem();
+            }, 800);
+        }
+    }
+
+    // ── Estado do Componente Estruturado ───────────────────────────
     let structuredProps = null; // Inicializa oculto por padrão
 
+    // Reatividade: Monitora o histórico e reage à última mensagem terminada
     $: lastMessage =
         history && history.length > 0 ? history[history.length - 1] : null;
 
+    // Derivação direta: Se a última mensagem tiver dados estruturados, exibe o input correspondente
     $: structuredProps =
         lastMessage &&
         lastMessage.role === "assistant" &&
@@ -395,6 +267,121 @@
                 : null
             : null;
 
+    function onEscape() {
+        if (lastMessage) {
+            lastMessage._structuredData = null;
+            history = [...history]; // Força o Svelte a atualizar a UI e reverter para a InputBar normal
+        }
+    }
+
+    // A LLM retorna um bloco JSON? Ative o componente:
+    function handleLLMResponse(response) {
+        if (response.structuredInput) {
+            structuredProps = response.structuredInput;
+        }
+    }
+
+    async function discardResolvedGovernanceCard(sid) {
+        const source = sessionCache[sid] || [];
+        const message = source[source.length - 1];
+        const steps = Array.isArray(message?._structuredData)
+            ? message._structuredData
+            : message?._structuredData ? [message._structuredData] : [];
+        const decisionId = steps.find((step) => step?.governanceDecisionId)?.governanceDecisionId;
+        if (!decisionId) return;
+        try {
+            const response = await fetch(`/cognitive-governance/confirmations/pending?sessionId=${encodeURIComponent(sid)}`);
+            const result = await response.json();
+            const pending = result?.data ?? result;
+            if (response.ok && Array.isArray(pending) && !pending.some((row) => row?.id === decisionId)) {
+                const current = sessionCache[sid] || [];
+                const index = current.indexOf(message);
+                if (index < 0) return;
+                const updated = current.map((item, itemIndex) => itemIndex === index
+                    ? { ...item, _structuredData: null }
+                    : item);
+                sessionCache[sid] = updated;
+                if (!activeIsApp && sessionId === sid) history = updated;
+            }
+        } catch {
+            // Falha fechada: sem confirmar o estado, preserva o card.
+        }
+    }
+
+    function handleOffline() {
+        isOnline = false;
+        wasOffline = true;
+        reconnecting = true;
+        startReconnectLoop();
+        fullSaveSessionState();
+    }
+
+    // ── Persistência de sessão ────────────────────────────────────────
+    function fullSaveSessionState() {
+        if (surface === "detached") return;
+        const state = {
+            tabs,
+            appTabs,
+            activeTab,
+            sessionId,
+            sessionCache,
+            unreadMap,
+            activeIsApp,
+            tabOrder,
+            mobileNavigation,
+        };
+        // O servidor é a fonte de verdade do histórico. Nunca o coloque no
+        // snapshot: uma conversa pode carregar anexos, resultados de tools e
+        // cards estruturados, multiplicando o uso de localStorage em cada
+        // janela aberta. O cache em memória continua deixando a troca de abas
+        // instantânea; após recarregar, activateSession busca o histórico.
+        delete state.sessionCache;
+        saveSessionState(state, shellScope);
+    }
+
+    function fullRestoreSessionState() {
+        const state = restoreSessionState(shellScope);
+        if (!state) return false;
+        try {
+            if (state.tabs && state.tabs.length > 0) {
+                tabs = state.tabs;
+            }
+            if (state.appTabs) appTabs = state.appTabs;
+            if (state.activeTab) activeTab = state.activeTab;
+            if (state.sessionId) sessionId = state.sessionId;
+            // Snapshots antigos podem conter megabytes de histórico. Não os
+            // reidratamos: o backend já é canônico e evita um parse custoso no
+            // boot. A próxima gravação substitui o snapshot antigo e o reduz.
+            if (state.unreadMap) unreadMap = state.unreadMap;
+            if (state.activeIsApp !== undefined) activeIsApp = state.activeIsApp;
+            if (Array.isArray(state.mobileNavigation)) mobileNavigation = state.mobileNavigation;
+            const persistedTabs = [...tabs, ...appTabs.map((tab) => ({ sessionId: tab.id }))];
+            tabOrder = normalizeTabOrder(state.tabOrder, persistedTabs);
+            return true;
+        } catch (e) {
+            console.warn("[Shell] Falha ao restaurar estado:", e.message);
+            return false;
+        }
+    }
+
+    function startReconnectLoop() {
+        if (reconnectTimer) return;
+        reconnectTimer = setInterval(async () => {
+            try {
+                const res = await agentRuntime.request("/provider", {
+                    method: "HEAD",
+                    cache: "no-store",
+                });
+                if (res.ok) {
+                    handleOnline();
+                }
+            } catch {
+                /* ainda offline */
+            }
+        }, 4000);
+    }
+
+    // ── Canvas ──────────────────────────────────────────────────────
     let canvasOpen = false;
     let canvasHtml = "";
 
@@ -403,15 +390,38 @@
         canvasOpen = true;
     }
 
+    // ── Chat ────────────────────────────────────────────────────────
     let message = "";
+    // Administrado em System > Sessões. Sem preferência, o ID segue aleatório.
     let sessionPreferences = { idPrefix: "", defaultModel: null };
     const initialId = generateSessionId();
     let sessionId = initialId;
+    let specSessions = {};
+    function openSpec(sid, request = "") {
+        specSessions = { ...specSessions, [sid]: request };
+    }
+
+    function closeSpec(sid) {
+        const next = { ...specSessions };
+        delete next[sid];
+        specSessions = next;
+    }
+
+    function onInputBarAction(event) {
+        if (event.detail.event === "engineer:spec:open") openSpec(activeTab);
+    }
     let history = [];
     let system = { provider: "—", model: "—", connections: [] };
     let listRef;
     let composerStage;
     let composerDockHeight = 122;
+
+    function measureComposerDock() {
+        if (!composerStage) return;
+        // O espaço extra evita a última mensagem encostar na sombra e cobre
+        // menus/seleções que aumentam a barra depois da hidratação.
+        composerDockHeight = Math.max(122, Math.ceil(composerStage.getBoundingClientRect().height + 16));
+    }
 
     let sessionCache = {};
     let recentSessions = [];
@@ -422,10 +432,122 @@
 
     $: visibleRecentSessions = recentSessions.slice(0, recentSessionsVisibleCount);
 
+    function recentSessionLabel(session) {
+        return session?.title || session?.summary || "Untitled conversation";
+    }
+
+    function recentSessionMeta(session) {
+        const timestamp = session?.updated_at || session?.created_at;
+        if (!timestamp) return "Conversation";
+        const date = new Date(timestamp);
+        if (Number.isNaN(date.getTime())) return "Conversation";
+        const elapsed = Date.now() - date.getTime();
+        if (elapsed < 60_000) return "just now";
+        if (elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)}m ago`;
+        if (elapsed < 86_400_000) return `${Math.floor(elapsed / 3_600_000)}h ago`;
+        return date.toLocaleDateString(undefined, { day: "2-digit", month: "short" });
+    }
+
+    async function loadRecentSessions() {
+        recentSessionsLoading = true;
+        try {
+            const response = await agentRuntime.requestForAgent(activeAgentId, "/sessions/list");
+            const result = await response.json();
+            const sessions = result?.data ?? result;
+            recentSessions = Array.isArray(sessions)
+                ? sessions.filter((item) => item?.id && item.id !== initialId)
+                : [];
+            recentSessionsVisibleCount = RECENT_SESSIONS_BATCH_SIZE;
+        } catch {
+            recentSessions = [];
+        } finally {
+            recentSessionsLoading = false;
+        }
+    }
+
+    function maybeLoadRecentSessions() {
+        if (recentSessionsRequested) return;
+        recentSessionsRequested = true;
+        loadRecentSessions();
+    }
+
+    function loadMoreRecentSessions() {
+        if (recentSessionsVisibleCount >= recentSessions.length) return;
+        recentSessionsVisibleCount = Math.min(
+            recentSessionsVisibleCount + RECENT_SESSIONS_BATCH_SIZE,
+            recentSessions.length,
+        );
+    }
+
+    function handleRecentSessionsScroll(event) {
+        const list = event.currentTarget;
+        if (list.scrollTop + list.clientHeight >= list.scrollHeight - 12) {
+            loadMoreRecentSessions();
+        }
+    }
+
+    function recentSessionInfiniteScroll(node) {
+        if (typeof IntersectionObserver === "undefined") return;
+        const sentinel = node.querySelector(".recent-sessions-sentinel");
+        if (!sentinel) return;
+        const observer = new IntersectionObserver((entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) loadMoreRecentSessions();
+        }, { root: node, threshold: 0.1 });
+        observer.observe(sentinel);
+        return { destroy: () => observer.disconnect() };
+    }
+
+    async function openRecentSession(sid) {
+        if (!sid) return;
+        recordMobileNavigation({ kind: "chat", id: sid });
+        if (sessionId) sessionCache[sessionId] = [...history];
+        const existing = tabs.find((tab) => tab.sessionId === sid);
+        if (!existing) {
+            const session = recentSessions.find((item) => item.id === sid);
+            tabs = [...tabs, {
+                sessionId: sid,
+                name: recentSessionLabel(session),
+                pinned: false,
+            }];
+        }
+        activeTab = sid;
+        activeIsApp = false;
+        sessionId = sid;
+        markChatRead(sid);
+        fullSaveSessionState();
+        await activateSession(sid);
+    }
+
+    function historyPath(sid, all = false) {
+        const limit = all || !isMobile ? "all" : 100;
+        return `/sessions/${encodeURIComponent(sid)}/history?limit=${limit}`;
+    }
+
     let historyTruncated = false;
     let loadingFullHistory = false;
 
+    async function loadFullHistory() {
+        if (loadingFullHistory || !historyTruncated) return;
+        const sid = sessionId;
+        const agentId = readSessionAgent(localStorage, sid);
+        const historyBefore = sessionCache[sid] || [];
+        loadingFullHistory = true;
+        try {
+            const data = await apiForAgent(agentId, historyPath(sid, true), "GET");
+            if (sid !== sessionId || !Array.isArray(data)) return;
+            const fullHistory = mergeHistorySnapshot(sanitizeHistoryMessages(data), sessionCache[sid] || [], historyBefore);
+            sessionCache[sid] = fullHistory;
+            history = fullHistory;
+            historyTruncated = false;
+            await tick();
+            await listRef?.scrollBottom(true);
+        } finally {
+            loadingFullHistory = false;
+        }
+    }
     let composerSessionId = "";
+    // Trocar de conversa salva o texto anterior e restaura apenas o rascunho
+    // da sessão que passou a ocupar o composer.
     $: if (
         typeof window !== "undefined" &&
         sessionId &&
@@ -435,6 +557,7 @@
         message = loadComposerDraft(sessionId);
         composerSessionId = sessionId;
     }
+    // A escrita é persistida conforme muda, inclusive antes de reload/fechamento.
     $: if (
         typeof window !== "undefined" &&
         composerSessionId &&
@@ -442,19 +565,295 @@
     ) {
         saveComposerDraft(composerSessionId, message);
     }
+    // Cursor composto: seq só é comparável dentro do mesmo epoch. Isso evita
+    // descartar um turno novo quando o backend reinicia ou limpa o buffer.
     let cursorMap = {};
+    const retiredEpochs = new Map();
     let reconcileGeneration = {};
     const sessionActivation = createSessionActivationGuard();
 
-    const { extractAttachmentRefs, mergeAttachments, sanitizeHistoryMessages } =
-        createHistoryMessages({
-            resourceUrl: (path) => agentRuntime.resourceUrl(path),
-            processAssistantMessage,
-        });
+    function generateSessionId() {
+        const rand = Math.random().toString(36).slice(2, 10);
+        const ts = Date.now().toString(36).slice(-4);
+        const randomId = `${rand}${ts}`;
+        const prefix = String(sessionPreferences?.idPrefix || "").trim().toLowerCase();
+        return /^[a-z][a-z0-9_-]{0,24}$/.test(prefix) ? `${prefix}-${randomId}` : randomId;
+    }
 
+    async function loadSessionPreferences() {
+        try {
+            const response = await agentRuntime.request("/system/view");
+            const payload = await response.json();
+            const state = payload?.state ?? payload?.data?.state;
+            if (response.ok && state) sessionPreferences = {
+                idPrefix: state.idPrefix || "",
+                defaultModel: state.defaultModel || null,
+            };
+        } catch {
+            // Compatível com runtimes que ainda não oferecem a surface.
+        }
+    }
+
+    async function applyDefaultModelToNewSession(id) {
+        if (!sessionPreferences?.defaultModel) return;
+        try {
+            await agentRuntime.request("/session/model", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ session_id: id, model: sessionPreferences.defaultModel }),
+            });
+        } catch (error) {
+            console.warn("Não foi possível aplicar o modelo padrão da sessão", error);
+        }
+    }
+
+    async function loadSystem() {
+        const [p, o] = await Promise.all([
+            api("/provider"),
+            api("/oauth/status"),
+        ]);
+        if (p)
+            system = {
+                ...system,
+                provider: p.provider || "—",
+                model: p.model || "—",
+            };
+        if (o?.providers)
+            system = { ...system, connections: Object.entries(o.providers) };
+    }
+
+    function contentToString(raw) {
+        if (!raw) return "";
+        if (typeof raw === "string") return raw;
+        if (Array.isArray(raw)) {
+            return raw
+                .filter((b) => b && b.type === "text" && b.text)
+                .map((b) => String(b.text))
+                .join("\n")
+                .trim();
+        }
+        if (typeof raw === "object" && raw.message) return contentToString(raw.message);
+        if (typeof raw === "object" && raw.text) return String(raw.text);
+        return "";
+    }
+
+    // ── Anexos no texto ─────────────────────────────────────────────
+    // O histórico persistido só guarda o texto enviado ao LLM: o base64 do
+    // upload se perde. Ao reabrir uma sessão antiga, reconstruímos os anexos a
+    // partir dos marcadores do próprio texto e servimos o arquivo por
+    // O adapter resolve a rota de anexos do agente ativo.
+    // anexar um arquivo que ela gerou.
+    const ATTACH_RE =
+        /\[Attached reference:\s*type=([^;\]]*);\s*path=([^;\]]*);\s*mime=([^;\]]*);\s*name=([^\]]*)\]/g;
+    // Formato legado usado antes do marcador completo.
+    const IMAGE_PATH_RE = /\[Image Path:\s*([^\]]+)\]/g;
+
+    function attachmentUrl(p) {
+        return agentRuntime.resourceUrl(`/attachment?path=${encodeURIComponent(p)}`);
+    }
+
+    function attachmentFromRef(type, filePath, mime, name) {
+        const mimetype = (mime || "").trim() || "application/octet-stream";
+        const clean = (filePath || "").trim();
+        return {
+            name: (name || "").trim() || clean.split("/").pop() || "arquivo",
+            path: clean,
+            mimetype,
+            isImage:
+                type === "image" || mimetype.startsWith("image/"),
+            isText: false,
+            base64: null,
+            textContent: null,
+            url: attachmentUrl(clean),
+            fromHistory: true,
+        };
+    }
+
+    // Extrai os marcadores de anexo do texto e devolve { content, attachments }
+    // com o texto já limpo (o marcador é ruído para o usuário).
+    function extractAttachmentRefs(content) {
+        const text = String(content ?? "");
+        if (!text.includes("[Attached reference:") && !text.includes("[Image Path:"))
+            return { content: text, attachments: [] };
+
+        const attachments = [];
+        let out = text.replace(ATTACH_RE, (_, type, p, mime, name) => {
+            attachments.push(
+                attachmentFromRef(type.trim(), p, mime, name),
+            );
+            return "";
+        });
+        out = out.replace(IMAGE_PATH_RE, (_, p) => {
+            attachments.push(attachmentFromRef("image", p, "", ""));
+            return "";
+        });
+        return { content: out.replace(/\n{3,}/g, "\n\n").trim(), attachments };
+    }
+
+    // Anexos vindos do raw (upload recém-feito, com base64) têm prioridade;
+    // os do texto só entram se o mesmo path ainda não estiver presente.
+    function mergeAttachments(rawAtts, refAtts) {
+        const merged = [...(rawAtts ?? [])];
+        const seen = new Set(merged.map((a) => a?.path).filter(Boolean));
+        for (const a of refAtts) {
+            if (a.path && seen.has(a.path)) continue;
+            if (a.path) seen.add(a.path);
+            merged.push(a);
+        }
+        return merged;
+    }
+
+    function mergeAssistantGroup(items) {
+        const steps = [];
+        const reasoningParts = [];
+        let allReasoningText = null;
+        let lastContent = "";
+        // Modelo do último turno do grupo: é ele que assina a resposta visível.
+        let model = null, provider = null;
+        for (const item of items) {
+            const m = item.raw;
+            const content = item.content;
+            if (!m.tool_calls?.length && content.trim()) lastContent = lastContent ? lastContent + "\n\n" + content : content;
+            if (m.model) {
+                model = m.model;
+                provider = m.provider ?? null;
+            }
+            if (Array.isArray(m.steps)) steps.push(...m.steps);
+            const toolCalls = m.tool_calls ?? [];
+            if (toolCalls.length > 0) {
+                for (const tc of toolCalls) {
+                    const name = tc.function?.name || tc.name || "tool";
+                    const args =
+                        tc.function?.arguments ??
+                        tc.arguments ??
+                        tc.args ??
+                        tc.input ??
+                        null;
+                    steps.push({
+                        toolCallId: tc.id ?? null,
+                        label: name,
+                        reasoning: content || null,
+                        args,
+                        result: tc.result ?? tc.output ?? null,
+                    });
+                }
+            }
+            if (toolCalls.length > 0 && content.trim()) {
+                reasoningParts.push(content);
+            }
+            const rc = m.reasoning_content ?? m.reasoning ?? null;
+            if (rc) {
+                allReasoningText = allReasoningText
+                    ? allReasoningText + " " + rc
+                    : rc;
+            }
+        }
+        const msg = {
+            id: items[0]?.raw.turnId ? `turn:${items[0].raw.turnId}` : items[0]?.raw.id ?? `legacy:assistant:${items[0]?.index}`,
+            turnId: items[0]?.raw.turnId ?? null,
+            role: "assistant",
+            content: lastContent,
+            attachments: [],
+            streaming: false,
+            steps: steps,
+            allReasoning:
+                allReasoningText ||
+                (reasoningParts.length > 0 ? reasoningParts.join(" ") : null),
+            thinkingExpanded: false,
+            model,
+            provider,
+            ...copyMessageTiming(items[items.length - 1]?.raw),
+        };
+        return processAssistantMessage(msg);
+    }
+
+    function sanitizeHistoryMessages(raw) {
+        if (!Array.isArray(raw)) return [];
+        // Passo 1: intercalar user/assistant em ordem
+        const interleaved = [];
+        for (const [index, m] of raw.entries()) {
+            const role = m.role || (m.is_user ? "user" : "assistant");
+            if (role !== "user" && role !== "assistant") continue;
+            const content = contentToString(
+                m.content ?? m.message ?? m.text ?? "",
+            );
+            if (
+                role === "assistant" &&
+                !content.trim() &&
+                !m.steps?.length &&
+                (!Array.isArray(m.tool_calls) || m.tool_calls.length === 0)
+            )
+                continue;
+            if (role === "user" && !content.trim() && !m.attachments?.length)
+                continue;
+            interleaved.push({ raw: m, role, content, index });
+        }
+        // Passo 2: agrupar assistants consecutivos
+        const merged = [];
+        let assistantGroup = [];
+        const turnGroups = new Map();
+        const turnSegments = new Map();
+        function flushGroup() {
+            if (assistantGroup.length === 0) return;
+            merged.push(mergeAssistantGroup(assistantGroup));
+            assistantGroup = [];
+        }
+        for (const item of interleaved) {
+            if (item.role === "user") {
+                flushGroup();
+                const refs = extractAttachmentRefs(item.content);
+                merged.push({
+                    id: item.raw.id ?? item.raw.metadata?.messageId ?? `legacy:user:${item.index}`,
+                    role: "user",
+                    content: refs.content,
+                    attachments: mergeAttachments(
+                        item.raw.attachments,
+                        refs.attachments,
+                    ),
+                    inputTrace: item.raw.inputTrace ?? null,
+                    streaming: false,
+                    steps: [],
+                    allReasoning: null,
+                    thinkingExpanded: false,
+                    ...copyMessageTiming(item.raw),
+                });
+            } else if (item.raw.turnUpdateId) {
+                flushGroup();
+                if (item.raw.turnId) {
+                    turnGroups.delete(item.raw.turnId);
+                    turnSegments.set(item.raw.turnId, `turn:${item.raw.turnId}:after:${item.raw.turnUpdateId}`);
+                }
+                merged.push(processAssistantMessage({ ...item.raw, content: item.content, streaming: false }));
+            } else if (item.raw.turnId) {
+                flushGroup();
+                const turn = turnGroups.get(item.raw.turnId);
+                if (turn) {
+                    turn.items.push(item);
+                    merged[turn.index] = { ...mergeAssistantGroup(turn.items), id: turn.id };
+                } else {
+                    const message = mergeAssistantGroup([item]);
+                    message.id = turnSegments.get(item.raw.turnId) ?? message.id;
+                    turnGroups.set(item.raw.turnId, { index: merged.length, items: [item], id: message.id });
+                    merged.push(message);
+                }
+            } else {
+                assistantGroup.push(item);
+            }
+        }
+        flushGroup();
+        return merged;
+    }
+
+    // ── Mobile state ────────────────────────────────────────────────
     let isMobile = false;
+    // O SSR não conhece o viewport. Em telas mobile, a guarda CSS abaixo
+    // evita que a árvore desktop inicial apareça antes de `checkMobile()`
+    // trocar para a árvore correta durante a hidratação.
     let layoutReady = false;
+    // Menu de borda aberto no mobile: 'left' (docks+sessões) | 'right' (apps) | null
     let mobilePanel = null;
+    // Histórico de navegação é deliberadamente diferente da ordem das abas:
+    // A → B → app → A deve voltar por essa sequência, não pela posição da aba.
     let mobileNavigation = [];
     let mobileForwardNavigation = [];
     let canGoBackMobile = false;
@@ -468,13 +867,283 @@
     let bagStatus = null;
     let bagLoading = false;
     let bagError = "";
-    let chatFeatureAvailability = { artifacts: false, bags: false };
+    let evidenceSessionId = null;
+    let chatFeatureAvailability = { artifacts: false, bags: false, evidence: false };
+
+    $: if (evidenceSessionId && (activeIsApp || evidenceSessionId !== (activeTab || sessionId))) {
+        evidenceSessionId = null;
+    }
     let shellEl;
     const iframeRefs = {};
     let gestureOffs = [];
 
+    function openLeft() { mobilePanel = mobilePanel === "left" ? null : "left"; }
+    function openRight() { mobilePanel = mobilePanel === "right" ? null : "right"; }
+    function closePanel() { mobilePanel = null; }
+    function dismissMobileMenus() { chatMenuOpen = false; appMenuOpen = false; }
+
+    function currentMobileDestination() {
+        if (!activeTab) return null;
+        return activeIsApp ? { kind: "app", id: activeTab } : { kind: "chat", id: activeTab };
+    }
+
+    function isMobileDestinationAvailable(destination) {
+        if (!destination?.id) return false;
+        return destination.kind === "app"
+            ? appTabs.some((tab) => tab.id === destination.id)
+            : tabs.some((tab) => tab.sessionId === destination.id);
+    }
+
+    function recordMobileNavigation(next) {
+        if (!isMobile || !next?.id) return;
+        const current = currentMobileDestination();
+        if (!current || (current.kind === next.kind && current.id === next.id)) return;
+        mobileNavigation = [...mobileNavigation.filter(isMobileDestinationAvailable), current].slice(-40);
+        mobileForwardNavigation = [];
+        // O Android/WebView só conhece history.pushState. Espelhar cada troca
+        // interna faz o botão físico voltar para a aba anterior, sem sair do
+        // Shell ou recarregar a página.
+        window.history.pushState(
+            historyStateWithMobileDestination(window.history.state, next),
+            "",
+            window.location.href,
+        );
+    }
+
+    function replaceMobileBrowserHistoryEntry() {
+        if (!isMobile) return;
+        const current = currentMobileDestination();
+        if (!current) return;
+        window.history.replaceState(
+            historyStateWithMobileDestination(window.history.state, current),
+            "",
+            window.location.href,
+        );
+    }
+
+    async function handleMobileBrowserBack(event) {
+        if (!isMobile) return;
+        const destination = mobileDestinationFromHistoryState(event.state);
+        if (!destination || !isMobileDestinationAvailable(destination)) return;
+        const current = currentMobileDestination();
+        if (current?.kind === destination.kind && current.id === destination.id) return;
+
+        const isSameDestination = (entry) => entry?.kind === destination.kind && entry.id === destination.id;
+        // Mantém os botões do Header coerentes depois do gesto/botão físico.
+        // Uma volta consome o último item da pilha anterior; um avanço consome
+        // o da pilha seguinte. O navegador já decidiu a direção para nós.
+        if (isSameDestination(mobileNavigation[mobileNavigation.length - 1])) {
+            mobileNavigation = mobileNavigation.slice(0, -1);
+            if (current) mobileForwardNavigation = [...mobileForwardNavigation.filter(isMobileDestinationAvailable), current].slice(-40);
+        } else if (isSameDestination(mobileForwardNavigation[mobileForwardNavigation.length - 1])) {
+            mobileForwardNavigation = mobileForwardNavigation.slice(0, -1);
+            if (current) mobileNavigation = [...mobileNavigation.filter(isMobileDestinationAvailable), current].slice(-40);
+        }
+
+        // popstate já moveu o cursor do navegador. Não chamamos
+        // recordMobileNavigation aqui, pois isso criaria uma nova entrada e
+        // quebraria o avançar nativo.
+        dismissMobileMenus();
+        closePanel();
+        await activateMobileDestination(destination);
+    }
+
     $: canGoBackMobile = mobileNavigation.some(isMobileDestinationAvailable);
     $: canGoForwardMobile = mobileForwardNavigation.some(isMobileDestinationAvailable);
+
+    async function activateMobileDestination(destination) {
+        if (!destination || !isMobileDestinationAvailable(destination)) return;
+        activeTab = destination.id;
+        activeIsApp = destination.kind === "app";
+        if (destination.kind === "chat") sessionId = destination.id;
+        fullSaveSessionState();
+        if (destination.kind === "chat") await activateSession(destination.id);
+    }
+
+    async function goBackMobile() {
+        const history = [...mobileNavigation];
+        let destination = null;
+        while (history.length && !destination) {
+            const candidate = history.pop();
+            if (isMobileDestinationAvailable(candidate)) destination = candidate;
+        }
+        mobileNavigation = history;
+        chatMenuOpen = false;
+        appMenuOpen = false;
+        if (!destination) return;
+        const current = currentMobileDestination();
+        if (current) mobileForwardNavigation = [...mobileForwardNavigation.filter(isMobileDestinationAvailable), current].slice(-40);
+        await activateMobileDestination(destination);
+    }
+
+    async function goForwardMobile() {
+        const history = [...mobileForwardNavigation];
+        let destination = null;
+        while (history.length && !destination) {
+            const candidate = history.pop();
+            if (isMobileDestinationAvailable(candidate)) destination = candidate;
+        }
+        mobileForwardNavigation = history;
+        chatMenuOpen = false;
+        appMenuOpen = false;
+        if (!destination) return;
+        const current = currentMobileDestination();
+        if (current) mobileNavigation = [...mobileNavigation.filter(isMobileDestinationAvailable), current].slice(-40);
+        await activateMobileDestination(destination);
+    }
+
+    async function closeActiveMobileTab() {
+        const current = currentMobileDestination();
+        if (!current) return;
+
+        // A aba é removida antes da troca. Assim ela não pode reaparecer nos
+        // controles de voltar ou avançar, mesmo que seja o único destino salvo.
+        mobileNavigation = mobileNavigation.filter((item) => item.kind !== current.kind || item.id !== current.id);
+        mobileForwardNavigation = mobileForwardNavigation.filter((item) => item.kind !== current.kind || item.id !== current.id);
+        const previous = [...mobileNavigation].reverse().find(isMobileDestinationAvailable) ?? null;
+
+        if (current.kind === "app") {
+            appTabs = appTabs.filter((tab) => tab.id !== current.id);
+            appLoadingMap = Object.fromEntries(Object.entries(appLoadingMap).filter(([id]) => id !== current.id));
+        } else {
+            tabs = tabs.filter((tab) => tab.sessionId !== current.id);
+            tabOrder = tabOrder.filter((id) => id !== current.id);
+            loadingMap = { ...loadingMap, [current.id]: false };
+            unreadMap = { ...unreadMap, [current.id]: false };
+            delete sessionCache[current.id];
+        }
+
+        chatMenuOpen = false;
+        appMenuOpen = false;
+        if (previous && isMobileDestinationAvailable(previous)) {
+            await activateMobileDestination(previous);
+            return;
+        }
+
+        const fallbackChat = tabs[0]?.sessionId;
+        if (fallbackChat) {
+            await activateMobileDestination({ kind: "chat", id: fallbackChat });
+            return;
+        }
+        const fallbackApp = appTabs[0]?.id;
+        if (fallbackApp) {
+            await activateMobileDestination({ kind: "app", id: fallbackApp });
+            return;
+        }
+        activeTab = "";
+        sessionId = "";
+        activeIsApp = false;
+        history = [];
+        fullSaveSessionState();
+    }
+
+    // O sistema é o fallback de menor prioridade: um app ativo que declarar
+    // `gesture:register` recebe a chance de consumir antes deste handler.
+    function handleSystemSwipe(gesture) {
+        if (!isMobile || gesture.type !== "swipe") return { handled: false };
+
+        // Uma gaveta aberta fecha no gesto que a empurra de volta para a borda.
+        if (mobilePanel === "left" && gesture.direction === "left") {
+            closePanel();
+            return { handled: true };
+        }
+        if (mobilePanel === "right" && gesture.direction === "right") {
+            closePanel();
+            return { handled: true };
+        }
+
+        // Sem gaveta: somente uma borda física pode revelar o painel oposto.
+        if (!mobilePanel && gesture.fromEdge === "left" && gesture.direction === "right") {
+            openLeft();
+            return { handled: true };
+        }
+        if (!mobilePanel && gesture.fromEdge === "right" && gesture.direction === "left") {
+            openRight();
+            return { handled: true };
+        }
+        return { handled: false };
+    }
+
+    function setupGestureProtocol() {
+        const router = createGestureRouter();
+        const iframeBridge = createIframeGestureBridge({
+            getActiveFrame: () => activeIsApp ? iframeRefs[activeTab] : null,
+        });
+
+        // Apps em iframe só participam depois de opt-in; Chat usa diretamente
+        // o fallback abaixo, exatamente com a mesma semântica `handled`.
+        gestureOffs.push(router.register((gesture) => iframeBridge.dispatch(gesture), { priority: 100 }));
+        gestureOffs.push(router.register(handleSystemSwipe, { priority: 0 }));
+        window.addEventListener("message", iframeBridge.handleMessage);
+        gestureOffs.push(() => window.removeEventListener("message", iframeBridge.handleMessage));
+        gestureOffs.push(installNativeGestureBridge((gesture) => router.dispatch(gesture)));
+        gestureOffs.push(installEdgeSwipeDetector(shellEl, (gesture) => router.dispatch(gesture), () => isMobile, () => mobilePanel));
+    }
+
+    // A configuração do menu virou um MODO DE EDIÇÃO INLINE no próprio Sidebar/
+    // painéis (Reforma na Configuração dos Menus) — a engrenagem alterna o
+    // store `menuEditMode` dentro do Sidebar, sem modal aqui.
+
+    // Toque no título volta ao chat quando um app está em tela cheia
+    function mobileHome() {
+        if (canGoBackMobile) return goBackMobile();
+        if (activeIsApp && sessionId) {
+            activeIsApp = false;
+            activeTab = sessionId;
+            appMenuOpen = false;
+        }
+    }
+
+    async function refreshMobileChat() {
+        if (activeIsApp || chatRefreshing) return;
+        chatMenuOpen = false;
+        chatRefreshing = true;
+        try {
+            await refreshChat(activeTab, false);
+            refreshTrigger++;
+        } finally {
+            chatRefreshing = false;
+        }
+    }
+
+    function openChatInfo() {
+        chatMenuOpen = false;
+        chatInfoOpen = true;
+    }
+
+    async function loadChatFeatureAvailability() {
+        const result = await api("/apps/availability?packages=artifacts,bags,agent-evidence", "GET", null, "shell");
+        if (result?.error || !result?.packages) return;
+        chatFeatureAvailability = {
+            artifacts: result.packages.artifacts === true,
+            bags: result.packages.bags === true,
+            evidence: result.packages["agent-evidence"] === true,
+        };
+    }
+
+    async function openBag() {
+        if (!chatFeatureAvailability.bags) return;
+        const targetSessionId = activeIsApp ? sessionId : (activeTab || sessionId);
+        chatMenuOpen = false;
+        if (!targetSessionId) return;
+
+        bagSheetOpen = true;
+        bagStatus = null;
+        bagError = "";
+        bagLoading = true;
+        try {
+            const result = await api(`/status/${encodeURIComponent(targetSessionId)}`, "GET", null, "bags", { timeoutMs: 12000 });
+            if (result?.success) bagStatus = result;
+            else if (result?.error && result.code !== "route_not_found") bagError = result.error;
+        } finally {
+            bagLoading = false;
+        }
+    }
+
+    function openSessionEvidence() {
+        chatMenuOpen = false;
+        evidenceSessionId = activeTab || sessionId;
+    }
 
     function bagStepLabel(status) {
         return {
@@ -504,16 +1173,84 @@
 
     function formatChatCost(value) {
         if (!Number.isFinite(value) || value <= 0) return 'Not available';
-        return value < 0.01 ? `${value.toFixed(4)}` : `${value.toFixed(2)}`;
+        return value < 0.01 ? `$${value.toFixed(4)}` : `$${value.toFixed(2)}`;
     }
 
-    let tabs = [{ sessionId: initialId, name: "New Mission", pinned: false }];
+    function openArtifactLibrary() {
+        if (!chatFeatureAvailability.artifacts) return;
+        chatMenuOpen = false;
+        const targetSessionId = activeIsApp ? sessionId : (activeTab || sessionId);
+        if (!targetSessionId) return;
+        const filter = encodeURIComponent(targetSessionId);
+        const artifactTabId = `artifacts:${targetSessionId}`;
+        // Uma aba de artefatos já aberta preserva seu próprio filtro. Um novo
+        // pedido abre outra aba, sem reutilizar ou alterar a anterior.
+        const id = appTabs.some((tab) => tab.id === artifactTabId)
+            ? `${artifactTabId}:${Date.now()}`
+            : artifactTabId;
+        handleOpenApp({ detail: {
+            id,
+            name: `Artifact - Id: ${targetSessionId}`,
+            packageName: "artifacts",
+            view: "Index",
+            url: `/view/artifacts/Index?sessionId=${filter}`,
+            description: "Artifacts generated in this conversation.",
+            native: true,
+        } });
+    }
+
+    async function copyActiveSessionId() {
+        if (!sessionId) return;
+        try {
+            await navigator.clipboard.writeText(sessionId);
+            chatMenuMessage = "Identifier copied.";
+            clearTimeout(chatMenuMessageTimer);
+            chatMenuMessageTimer = setTimeout(() => {
+                chatMenuMessage = "";
+            }, 2200);
+        } catch {
+            chatMenuMessage = "Unable to copy identifier.";
+        }
+    }
+
+    function refreshMobileApp() {
+        if (!activeIsApp) return;
+        appMenuOpen = false;
+        appRefreshingMap = { ...appRefreshingMap, [activeTab]: true };
+        reloadApp(activeTab, false);
+    }
+
+    function enterMobileFullscreen() {
+        dismissMobileMenus();
+        mobileHeaderCollapsed = true;
+    }
+
+    // A bridge é criada pelo Android WebView antes do código da página. É o
+    // sinal confiável do APK, inclusive depois que o login remove ?appId=.
+    function returnToLauncher() {
+        if (!nativeApp || !window.FlutterBridge?.postMessage) return;
+        window.FlutterBridge.postMessage("return-to-launcher");
+    }
+
+    function checkMobile() {
+        // Keep touch-first phones in the mobile layout when their WebView
+        // reports a wider layout viewport than the physical screen.
+        isMobile = window.matchMedia("(max-width: 767px)").matches
+            || window.matchMedia("(pointer: coarse)").matches;
+        maybeLoadRecentSessions();
+        if (!isMobile) mobilePanel = null;
+    }
+
+    // ── Workspace tabs ───────────────────────────────────────────────
+    let tabs = surface === "detached" ? [] : [{ sessionId: initialId, name: "Nova Missão", pinned: false }];
     let activeTab = initialId;
     let loadingMap = {};
     let unreadMap = {};
     let refreshTrigger = 0;
     let sidebarCollapsed = false;
     let rightSidebarCollapsed = false;
+    // Desktop rail widths come from Sidebar.svelte. They must be part of the
+    // main layout calculation as well: tabs live here, not inside Sidebar.
     let desktopSidebarWidth = 280;
     let desktopRightSidebarWidth = 280;
     let appReloadKeys = {};
@@ -521,9 +1258,1137 @@
     let appMenuOpen = false;
     let appRefreshingMap = {};
 
-    export function handleNewTab(...args) { return controllers.handleNewTab(...args); }
+    function markChatRead(sid) {
+        if (!unreadMap[sid]) return;
+        unreadMap = { ...unreadMap, [sid]: false };
+    }
 
+    function markChatUnread(sid) {
+        if (sid === activeTab && !activeIsApp) return;
+        unreadMap = { ...unreadMap, [sid]: true };
+    }
+
+    async function loadWorkspace() {
+        if (tabs.length > 0) {
+            await activateSession(tabs[0].sessionId);
+        }
+    }
+
+    async function activateSession(sid) {
+        const activation = sessionActivation.begin(sid);
+        historyTruncated = false;
+        activeAgentId = readSessionAgent(localStorage, sid);
+        agentRuntime.activateAgent(activeAgentId);
+        // Abrir a conversa também consome seus avisos informativos. A emissão
+        // local fecha o toast imediatamente; a mensagem WS persiste a leitura.
+        busEmitLocal("ntfy:session-read", { sessionId: sid });
+        agentRuntime.send({
+            type: "bus:emit",
+            event: "ntfy:session-read",
+            detail: { sessionId: sid },
+        });
+        if (sessionCache[sid]) {
+            sessionId = sid;
+            const cachedHistory = sessionCache[sid].map((m) => ({
+                ...m,
+                thinkingExpanded: m.thinkingExpanded ?? false,
+            }));
+            historyTruncated = isMobile && cachedHistory.length >= 100;
+            sessionCache[sid] = cachedHistory;
+            if (sessionActivation.isCurrent(activation, sessionId, activeIsApp)) {
+                history = cachedHistory;
+            }
+            await discardResolvedGovernanceCard(sid);
+            if (!sessionActivation.isCurrent(activation, sessionId, activeIsApp)) return;
+            await tick();
+            await listRef?.scrollBottom(true);
+            // Cache pode estar defasado se a sessão segue respondendo
+            reconcileSession(sid);
+            return;
+        }
+        sessionId = sid;
+        const historyBefore = sessionCache[sid] || [];
+        const data = await api(historyPath(sid), "GET");
+        const loadedHistory = sanitizeHistoryMessages(data || []);
+        if (!sessionActivation.isCurrent(activation, sessionId, activeIsApp)) return;
+        historyTruncated = isMobile && loadedHistory.length >= 100;
+        history = mergeHistorySnapshot(loadedHistory, sessionCache[sid] || [], historyBefore);
+        if (history.length > 0) sessionCache[sid] = history;
+        else delete sessionCache[sid];
+        await discardResolvedGovernanceCard(sid);
+        if (!sessionActivation.isCurrent(activation, sessionId, activeIsApp)) return;
+        await tick();
+        await listRef?.scrollBottom(true);
+        // Se a sessão ainda está respondendo no servidor, reata o stream
+        reconcileSession(sid);
+    }
+
+    // Uma sessão escolhe seu próprio agente. Reconexões de abas em segundo
+    // plano não podem usar implicitamente o adapter da aba que está em foco.
+    async function apiForAgent(agentId, path, method = "GET", body = null) {
+        try {
+            const options = { method, headers: { "Content-Type": "application/json" } };
+            if (body) options.body = JSON.stringify(body);
+            const response = await agentRuntime.requestForAgent(agentId, path, options);
+            const payload = await response?.json?.();
+            return payload?.data ?? payload ?? null;
+        } catch {
+            return null;
+        }
+    }
+
+    // ── Tab event handlers ───────────────────────────────────────────
+    async function handleSelectTab(e) {
+        const sid = typeof e === "string" ? e : e?.detail ?? e;
+        if (sessionId) sessionCache[sessionId] = [...history];
+        const isApp = appTabs.some((t) => t.id === sid);
+        recordMobileNavigation({ kind: isApp ? "app" : "chat", id: sid });
+        activeTab = sid;
+        activeIsApp = isApp;
+        if (!isApp) sessionId = sid;
+        fullSaveSessionState();
+        if (!isApp) {
+            markChatRead(sid);
+            await activateSession(sid);
+        }
+        if (isMobile) closePanel();
+    }
+
+    export async function handleNewTab() {
+        const newId = generateSessionId();
+        await applyDefaultModelToNewSession(newId);
+        recordMobileNavigation({ kind: "chat", id: newId });
+        const next = createNewTopicWorkspace(newId, {
+            tabs,
+            appTabs,
+            loadingMap,
+            unreadMap,
+        });
+        tabs = next.tabs;
+        appTabs = next.appTabs;
+        activeTab = next.activeTab;
+        sessionId = next.sessionId;
+        history = next.history;
+        activeIsApp = next.activeIsApp;
+        loadingMap = next.loadingMap;
+        unreadMap = next.unreadMap;
+        fullSaveSessionState();
+        refreshTrigger++;
+        if (isMobile) closePanel();
+    }
+
+    async function handleNewSpecialistSession(event) {
+        const specialistId = event?.detail?.specialistId;
+        if (!specialistId) return;
+        const newId = generateSessionId();
+        try {
+            const response = await fetch("/specialists/session", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ session_id: newId, specialist_id: specialistId }),
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        } catch (error) {
+            console.error("Erro ao criar conversa do especialista:", error);
+            return;
+        }
+        recordMobileNavigation({ kind: "chat", id: newId });
+
+        const next = createNewTopicWorkspace(newId, {
+            tabs,
+            appTabs,
+            loadingMap,
+            unreadMap,
+        });
+        tabs = next.tabs;
+        appTabs = next.appTabs;
+        activeTab = next.activeTab;
+        sessionId = next.sessionId;
+        history = next.history;
+        activeIsApp = next.activeIsApp;
+        loadingMap = next.loadingMap;
+        unreadMap = next.unreadMap;
+        fullSaveSessionState();
+        refreshTrigger++;
+        if (isMobile) closePanel();
+    }
+
+    function handleRenameTab(e) {
+        const payload = typeof e === "object" && e?.detail ? e.detail : e;
+        const { sessionId: sid, name } = payload;
+        tabs = tabs.map((t) => (t.sessionId === sid ? { ...t, name } : t));
+        fullSaveSessionState();
+    }
+
+    function handleTogglePin(e) {
+        const sid = typeof e === "string" ? e : e?.detail ?? e;
+        tabs = tabs.map((t) =>
+            t.sessionId === sid ? { ...t, pinned: !t.pinned } : t,
+        );
+        fullSaveSessionState();
+    }
+
+    function handleMoveTab(e) {
+        const { sourceId, targetId, after = false } = e?.detail ?? e ?? {};
+        if (!sourceId || !targetId) return;
+        tabOrder = moveTab(tabOrder, sourceId, targetId, after);
+        fullSaveSessionState();
+    }
+
+    async function handleCloseTab(e) {
+        const sid = typeof e === "string" ? e : e?.detail ?? e;
+        tabOrder = tabOrder.filter((id) => id !== sid);
+        const isApp = appTabs.find((t) => t.id === sid);
+        if (isApp) {
+            appTabs = appTabs.filter((t) => t.id !== sid);
+            if (activeTab === sid) {
+                activeTab = sessionId;
+                activeIsApp = false;
+            }
+            fullSaveSessionState();
+            return;
+        }
+        // Fechar a aba NÃO cancela o turno: a geração segue no servidor e a
+        // sessão reata via reconcileSession quando for reaberta.
+        loadingMap = { ...loadingMap, [sid]: false };
+        unreadMap = { ...unreadMap, [sid]: false };
+        const next = closeChatTab(sid, { tabs, activeTab, sessionId, history, activeIsApp });
+        tabs = next.tabs;
+        activeTab = next.activeTab;
+        sessionId = next.sessionId;
+        history = next.history;
+        activeIsApp = next.activeIsApp;
+        fullSaveSessionState();
+        if (next.sessionId && next.sessionId !== sid) await activateSession(next.sessionId);
+        delete sessionCache[sid];
+        refreshTrigger++;
+    }
+
+    function reloadApp(id, recreate = false) {
+        const frame = iframeRefs[id];
+        if (recreate) {
+            appReloadKeys = { ...appReloadKeys, [id]: (appReloadKeys[id] || 0) + 1 };
+        } else if (frame) {
+            appLoadingMap = { ...appLoadingMap, [id]: true };
+            frame.src = frame.src;
+        }
+    }
+
+    async function refreshChat(sid, recreate = false) {
+        if (!sid) return;
+        if (recreate) delete sessionCache[sid];
+        if (sid === sessionId) await activateSession(sid);
+        else reconcileSession(sid);
+    }
+
+    async function refreshActive(recreate = false) {
+        if (activeIsApp) reloadApp(activeTab, recreate);
+        else await refreshChat(activeTab, recreate);
+    }
+
+    async function refreshAllTabs() {
+        for (const tab of appTabs) reloadApp(tab.id, false);
+        for (const tab of tabs) await refreshChat(tab.sessionId, false);
+    }
+
+    async function handleDesktopShortcut(event) {
+        if (event.isComposing) return;
+        if (event.key === "Escape" && !isMobile) {
+            if (canvasOpen) canvasOpen = false;
+            else if (!sidebarCollapsed) sidebarCollapsed = true;
+            else if (!rightSidebarCollapsed) rightSidebarCollapsed = true;
+            else return;
+            event.preventDefault();
+            return;
+        }
+
+        const action = desktopShortcutAction(event, { isMobile });
+        if (!action) return;
+        if (isEditableShortcutTarget(event.target) && isTextEditingShortcut(event, action)) return;
+        event.preventDefault();
+
+        const ordered = allTabs;
+        if (action.type === "select-index") {
+            const id = ordered[action.index]?.sessionId;
+            if (id) await handleSelectTab(id);
+        } else if (action.type === "next-tab" || action.type === "previous-tab") {
+            const id = adjacentTabId(ordered, activeTab, action.type === "next-tab" ? 1 : -1);
+            if (id) await handleSelectTab(id);
+        } else if (action.type === "close-active") {
+            if (activeTab) await handleCloseTab(activeTab);
+        } else if (action.type === "close-all") {
+            handleCloseAllApps();
+            handleCloseAllChats();
+        } else if (action.type === "toggle-sidebar") {
+            sidebarCollapsed = !sidebarCollapsed;
+        } else if (action.type === "refresh-active") {
+            await refreshActive(false);
+        } else if (action.type === "reopen-active") {
+            await refreshActive(true);
+        } else if (action.type === "refresh-all") {
+            await refreshAllTabs();
+        } else if (action.type === "recover-runtime") {
+            busEmit("open:app", "process-manager");
+        }
+    }
+
+    function handleCloseAllChats() {
+        const next = closeAllChatTabs({ tabs, activeTab, sessionId, history, activeIsApp, loadingMap, unreadMap });
+        const retainedIds = new Set(next.tabs.map((tab) => tab.sessionId));
+        const closedIds = tabs.filter((tab) => !retainedIds.has(tab.sessionId)).map((tab) => tab.sessionId);
+        tabs = next.tabs;
+        activeTab = next.activeTab;
+        sessionId = next.sessionId;
+        history = next.history;
+        activeIsApp = next.activeIsApp;
+        loadingMap = next.loadingMap;
+        unreadMap = next.unreadMap;
+        fullSaveSessionState();
+        for (const sid of closedIds) delete sessionCache[sid];
+        refreshTrigger++;
+    }
+
+    function updateSessionHistory(sid, updater) {
+        const cached = sessionCache[sid] || [];
+        const updated = updater(cached);
+        sessionCache[sid] = updated;
+        if (sessionId === sid) history = updated;
+    }
+
+    // ── Stop ─────────────────────────────────────────────────────────
+    // Aprovar/negar um pedido nativo de Codex/Claude após confirmação HTTP.
+    // O evento permission_resolved também reconcilia as outras abas.
+    async function handleResolvePermission(e) {
+        const { request_id, decision } = e.detail ?? {};
+        if (!request_id) return;
+        const target = e.detail?.session_id || sessionId;
+        const result = await api("/permission/resolve", "POST", {
+            request_id, session_id: target, decision,
+        });
+        updateSessionHistory(target, (hist) =>
+            hist.map((m) =>
+                m.pendingPermissions?.some((p) => p.request_id === request_id)
+                    ? {
+                          ...m,
+                          pendingPermissions: m.pendingPermissions.map((p) =>
+                              p.request_id === request_id
+                                  ? { ...p, status: result?.ok ? decision : p.status,
+                                      error: result?.ok ? null : result?.error || "Não foi possível registrar a decisão. Tente novamente." }
+                                  : p,
+                          ),
+                      }
+                    : m,
+            ),
+        );
+        if (result?.ok) busEmitLocal("notifications:resolved", { sessionId: target, requestId: request_id });
+    }
+
+    async function handleMessageFeedback(e) {
+        const { assistantOrdinal, feedback } = e.detail ?? {};
+        if (!Number.isInteger(assistantOrdinal) || !feedback) return;
+        const result = await api(`/sessions/${sessionId}/feedback`, "POST", {
+            assistant_ordinal: assistantOrdinal,
+            ...feedback,
+        });
+        if (!result?.success) return;
+        updateSessionHistory(sessionId, (hist) => {
+            let ordinal = -1;
+            return hist.map((item) => {
+                if (item.role !== "assistant" || !String(item.content ?? "").trim()) return item;
+                ordinal += 1;
+                return ordinal === assistantOrdinal
+                    ? { ...item, feedback: result.feedback }
+                    : item;
+            });
+        });
+    }
+
+    let composerRef;
+    let floatingPanels = [];
+    let detachedWindows = [];
+    let detachedWindowId = 0;
+
+    function openLocalShellWindow(event) {
+        if (floatingShell) return;
+        const detail = event.detail;
+        const target = detachedShellUrl(detail);
+        if (!target) return;
+        event.preventDefault();
+        const title = detail.title || (detail.kind === "app" ? "Aplicativo" : "Conversa");
+        detachedWindows = [...detachedWindows, {
+            id: ++detachedWindowId,
+            entry: { title },
+            url: target,
+        }];
+    }
+    let busyOffers = new Map();
+    const terminalEpochs = new Map();
+
+    let activityPreference;
+    $: selectedActivity = selectBusyActivity($busyActivities, activityPreference);
+    $: offer = busyOffers.get(activeTab);
+    $: contextualActions = !activeIsApp && selectedActivity && offer && !offer.opened &&
+        !floatingPanels.some((panel) => panel.sid === activeTab && panel.entry.id === selectedActivity.id)
+        ? [selectedActivity] : [];
+
+    function openFloating(entry, anchor) {
+        const sid = activeTab;
+        const offer = busyOffers.get(sid);
+        if (!offer || !contextualActions.includes(entry)) return;
+        const url = new URL(entry.url, window.location.origin);
+        if (url.origin !== window.location.origin) return;
+        url.searchParams.set("floating_session", sid);
+        busyOffers = new Map(busyOffers).set(sid, { ...offer, opened: true });
+        floatingPanels = [...floatingPanels, {
+            id: JSON.stringify([sid, entry.id]), sid, epoch: offer.epoch,
+            entry, anchor, url: url.href, status: "running",
+        }];
+    }
+
+    function closeFloating(panel) {
+        floatingPanels = floatingPanels.filter((item) => item.id !== panel.id);
+        if (!activeIsApp && activeTab === panel.sid) composerRef?.focusComposer();
+    }
+
+    function offerBusyActivity(sid, epoch) {
+        if (!epoch || terminalEpochs.get(sid)?.includes(epoch) ||
+            busyOffers.get(sid)?.epoch === epoch) return;
+        busyOffers = new Map(busyOffers).set(sid, { epoch, opened: false });
+    }
+
+    function finishFloating(sid, epoch, status) {
+        if (!epoch) return;
+        const previous = terminalEpochs.get(sid) ?? [];
+        terminalEpochs.set(sid, [...previous.slice(-7), epoch]);
+        if (busyOffers.get(sid)?.epoch === epoch) {
+            busyOffers.delete(sid);
+            busyOffers = new Map(busyOffers);
+        }
+        floatingPanels = floatingPanels.map((panel) =>
+            panel.sid === sid && panel.epoch === epoch && panel.status === "running"
+                ? { ...panel, status } : panel);
+    }
+
+    async function handleStop(sid) {
+        const target = sid || sessionId;
+        const result = await api("/chat/cancel", "POST", { session_id: target });
+        if (!result?.success) return;
+        updateSessionHistory(target, (hist) => {
+            // Keep authored input visible after cancelling its queued delivery.
+            return hist.map((m) => m.queued ? { ...m, queued: false, cancelled: true } : m);
+        });
+    }
+
+    async function retryTimedOutTurn(sid, index) {
+        const target = sid || sessionId;
+        const hist = sessionCache[target] || [];
+        const input = retryTurnInput(hist, index);
+        if (!input || loadingMap[target]) return;
+        if (target !== sessionId) await activateSession(target);
+        await send({ detail: input });
+    }
+
+    // ── Pipeline de eventos de chat (WS ao vivo + replay do reconnect) ──
+    // Todas as mutações de renderização de um turno passam por aqui, venham
+    // do WS ou do replay do buffer — a aba que enviou e as demais abas da
+    // mesma sessão renderizam pelo mesmo caminho.
+    function ensureStreamingAssistant(hist, turnId = null) {
+        return ensureAssistant(hist, turnId);
+    }
+
+    // Posição da mensagem de usuário em relação à resposta em andamento.
+    //
+    // Uma mensagem JÁ ACEITA no turno pertence ao passado da conversa: entra
+    // ANTES da bolha em streaming, senão apareceria depois de uma resposta que
+    // ela ajudou a produzir.
+    //
+    // Uma mensagem EM FILA é o contrário — ainda não foi lida pelo modelo, é o
+    // próximo turno. Ela vai DEPOIS do bloco de pensamento, no fim da lista, que
+    // é onde o olho espera a última coisa que você digitou. Quando o turno a
+    // consome (queued: false), ela sobe para o lugar cronológico e o bloco de
+    // pensamento desce — a troca de lugar que o usuário vê acontecer.
+    function insertTurnMessage(hist, msg) {
+        const last = hist[hist.length - 1];
+        if (!msg.queued && last?.role === "assistant" && last.streaming) {
+            return [...hist.slice(0, -1), msg, last];
+        }
+        return [...hist, msg];
+    }
+
+    // Mensagem em fila foi aceita: além de perder o `queued`, ela troca de lugar
+    // com a bolha em streaming (que estava acima dela).
+    function settleQueuedMessage(hist, i) {
+        const settled = { ...hist[i], queued: false, justSettled: true };
+        const prev = hist[i - 1];
+        if (i === hist.length - 1 && prev?.role === "assistant" && prev.streaming) {
+            return [...hist.slice(0, i - 1), settled, prev];
+        }
+        return hist.map((x, j) => (j === i ? settled : x));
+    }
+
+    function applyChatEvent(sid, event, data, seq, epoch = null) {
+        if (seq != null) {
+            const incomingEpoch = epoch || cursorMap[sid]?.epoch || "legacy";
+            const cursor = cursorMap[sid];
+            const retired = retiredEpochs.get(sid) ?? new Set();
+            if (retired.has(incomingEpoch)) return;
+            if (cursor?.epoch && cursor.epoch !== incomingEpoch) {
+                retired.add(cursor.epoch);
+                retiredEpochs.set(sid, retired);
+            }
+            if (cursor?.epoch === incomingEpoch && cursor.seq >= seq) return;
+            cursorMap[sid] = { epoch: incomingEpoch, seq };
+        }
+
+        if (event === "done" || event === "error" || event === "timeout") {
+            finishFloating(sid, epoch, event === "done" && !data?.cancelled ? "completed" : "interrupted");
+        }
+
+        if (event === "start") {
+            const offer = busyOffers.get(sid);
+            if (offer && epoch && offer.epoch !== epoch) finishFloating(sid, offer.epoch, "interrupted");
+            offerBusyActivity(sid, epoch);
+            loadingMap = { ...loadingMap, [sid]: true };
+            updateSessionHistory(sid, (hist) => ensureStreamingAssistant(hist, epoch));
+        } else if (event === "assistant_message") {
+            updateSessionHistory(sid, (hist) => {
+                return insertAssistantUpdate(hist, processAssistantMessage({ ...data, streaming: false }),
+                    () => ensureStreamingAssistant([])[0]);
+            });
+            if (sid === sessionId) listRef?.scrollBottom();
+        } else if (event === "user_message") {
+            updateSessionHistory(sid, (hist) => confirmUserMessage(hist, data, extractAttachmentRefs, insertTurnMessage));
+        } else if (event === "input_trace") {
+            // A proveniência só fica pronta depois que o backend compõe o
+            // prompt. Enriquece o eco já exibido, sem criar outra mensagem.
+            updateSessionHistory(sid, (hist) => {
+                for (let i = hist.length - 1; i >= 0; i--) {
+                    const m = hist[i];
+                    if (m.role !== "user") continue;
+                    if (data.messageId ? messageId(m) === data.messageId : m.content === data.text || m._localEchoContent === data.text) {
+                        return hist.map((item, j) => j === i
+                            ? { ...item, inputTrace: data.inputTrace ?? null }
+                            : item);
+                    }
+                }
+                return hist;
+            });
+        } else if (event === "queued") {
+            updateSessionHistory(sid, (hist) => {
+                const echoed = hist.some(
+                    (m) =>
+                        m.role === "user" &&
+                        (data.messageId ? messageId(m) === data.messageId :
+                            m._localEchoContent === data.text || (m.queued && m.content === data.text)),
+                );
+                if (echoed) return hist;
+                const refs = extractAttachmentRefs(data.text);
+                return insertTurnMessage(hist, {
+                    id: data.messageId ?? data.metadata?.messageId ?? newMessageId(),
+                    metadata: data.metadata,
+                    role: "user",
+                    content: refs.content,
+                    attachments: refs.attachments,
+                    queued: true,
+                });
+            });
+        } else if (event === "token") {
+            updateSessionHistory(sid, (hist) => {
+                const h = ensureStreamingAssistant(hist, epoch);
+                const idx = streamingIndex(h, epoch);
+                return h.map((m, i) =>
+                    i === idx
+                        ? { ...m, content: (m.content ?? "") + (data.text ?? "") }
+                        : m,
+                );
+            });
+            if (sid === sessionId) listRef?.scrollBottom();
+        } else if (event === "reasoning") {
+            updateSessionHistory(sid, (hist) => {
+                const h = ensureStreamingAssistant(hist, epoch);
+                const idx = streamingIndex(h, epoch);
+                return h.map((m, i) =>
+                    i === idx
+                        ? {
+                              ...m,
+                              allReasoning:
+                                  (m.allReasoning ?? "") + (data.text ?? ""),
+                              thinkingExpanded: m.thinkingExpanded ?? false,
+                          }
+                        : m,
+                );
+            });
+            // Reasoning streama token a token — acompanha o scroll como o texto
+            // (condicional: só desce se o usuário estiver ancorado no fim).
+            if (sid === sessionId) listRef?.scrollBottom();
+        } else if (event === "model") {
+            // Identificador do modelo que respondeu este turno. Fica na bolha
+            // assistant em streaming; ao trocar de modelo no meio (chain de
+            // fallback), o último a falar é o que a bolha mostra.
+            updateSessionHistory(sid, (hist) => {
+                const h = ensureStreamingAssistant(hist, epoch);
+                const idx = streamingIndex(h, epoch);
+                return h.map((m, i) =>
+                    i === idx
+                        ? {
+                              ...m,
+                              model: data.model ?? m.model ?? null,
+                              provider: data.provider ?? m.provider ?? null,
+                          }
+                        : m,
+                );
+            });
+        } else if (event === "usage") {
+            // Custo/tokens acumulados até esta iteração — atualiza a bolha
+            // assistant em streaming ao vivo, sem esperar o done.
+            updateSessionHistory(sid, (hist) => {
+                const h = ensureStreamingAssistant(hist, epoch);
+                const idx = streamingIndex(h, epoch);
+                return h.map((m, i) =>
+                    i === idx
+                        ? { ...m, usage: data.usage ?? m.usage ?? null }
+                        : m,
+                );
+            });
+        } else if (event === "permission_request") {
+            // O provider claude-cli (modo interativo) quer usar uma ferramenta —
+            // anexa um card de aprovação na bolha assistant em streaming.
+            updateSessionHistory(sid, (hist) => {
+                const h = ensureStreamingAssistant(hist, epoch);
+                const idx = streamingIndex(h, epoch);
+                return h.map((m, i) =>
+                    i === idx
+                        ? {
+                              ...m,
+                              pendingPermissions: [
+                                  ...(m.pendingPermissions ?? []),
+                                  {
+                                      request_id: data.request_id,
+                                      tool_name: data.tool_name,
+                                      tool_input: data.tool_input ?? {},
+                                      status: "pending",
+                                  },
+                              ],
+                          }
+                        : m,
+                );
+            });
+            // Governança exige atenção mesmo se a conversa estiver aberta em
+            // outra aba ou o usuário estiver num app. O card continua sendo a
+            // única superfície que efetivamente aprova ou nega a ação.
+            busEmitLocal("notifications:push", {
+                id: `governance:${sid}:${data.request_id}`,
+                title: "Aprovação necessária",
+                message: `${data.tool_name || "Uma ação"} aguarda sua decisão.`,
+                click: `${window.location.origin}${window.location.pathname}?open=chat&session=${encodeURIComponent(sid)}`,
+                priority: 5,
+                tags: [`notify_id:governance:${sid}:${data.request_id}`],
+                kind: "governance",
+                requestId: data.request_id,
+            });
+            if (sid === sessionId) listRef?.scrollBottom();
+        } else if (event === "permission_resolved") {
+            // Decisão chegou (deste ou de outro cliente) — atualiza o card.
+            updateSessionHistory(sid, (hist) =>
+                hist.map((m) =>
+                    m.pendingPermissions?.some(
+                        (p) => p.request_id === data.request_id,
+                    )
+                        ? {
+                              ...m,
+                              pendingPermissions: m.pendingPermissions.map((p) =>
+                                  p.request_id === data.request_id
+                                      ? { ...p, status: data.decision }
+                                      : p,
+                              ),
+                          }
+                        : m,
+                ),
+            );
+        } else if (event === "step") {
+            // O reasoning de cada step fica só nele mesmo (step.reasoning,
+            // exibido inline na timeline) — não entra mais em allReasoning.
+            // Antes entrava nos dois lugares: como allReasoning é a fase de
+            // raciocínio que vem ANTES dos steps (chega primeiro, renderizada
+            // acima na UI), acumular reasoning de step ali fazia esse bloco
+            // "de cima" continuar mudando depois que os steps (embaixo) já
+            // tinham aparecido — quebrava a leitura de timeline (cima→baixo,
+            // cronológica) que o painel deve transmitir.
+            if (data.result !== undefined) {
+                updateSessionHistory(sid, (hist) => {
+                    const owner = data.toolCallId ? hist.findLastIndex(m => m.steps?.some(step => step.toolCallId === data.toolCallId)) : -1;
+                    const h = owner >= 0 ? hist : ensureStreamingAssistant(hist, epoch);
+                    const idx = owner >= 0 ? owner : streamingIndex(h, epoch);
+                    return h.map((m, i) => {
+                        if (i !== idx || !m.steps?.length) return m;
+                        const steps = [...m.steps];
+                        // Codex App Server identifica cada item; APIs HTTP
+                        // carregam o id do tool call. Só no legado sem id o
+                        // último step pendente é a associação mais segura.
+                        let stepIndex = data.toolCallId
+                            ? steps.map((step) => step.toolCallId).lastIndexOf(data.toolCallId)
+                            : -1;
+                        if (stepIndex < 0 && data.toolCallId) return m;
+                        if (stepIndex < 0) stepIndex = steps.map((step) => step.result === undefined || step.result === null).lastIndexOf(true);
+                        if (stepIndex < 0) stepIndex = steps.length - 1;
+                        steps[stepIndex] = {
+                            ...steps[stepIndex],
+                            result: data.result,
+                            completedAt: data.completedAt ?? new Date().toISOString(),
+                        };
+                        return { ...m, steps };
+                    });
+                });
+                if (sid === sessionId) listRef?.scrollBottom();
+                return;
+            }
+            const newStep = {
+                toolCallId: data.toolCallId ?? null,
+                label: data.label ?? "",
+                reasoning: data.reasoning ?? null,
+                iteration: data.iteration ?? null,
+                // args da tool p/ a tabela do timeline — aceita qualquer um dos
+                // formatos que os providers emitem (padroniza no frontend).
+                args:
+                    data.args ??
+                    data.input ??
+                    data.tool_input ??
+                    data.arguments ??
+                    null,
+                result: data.result ?? data.output ?? null,
+                startedAt: data.startedAt ?? new Date().toISOString(),
+            };
+            updateSessionHistory(sid, (hist) => {
+                const h = ensureStreamingAssistant(hist, epoch);
+                const idx = streamingIndex(h, epoch);
+                return h.map((m, i) =>
+                    i === idx ? { ...m, steps: newStep.toolCallId && m.steps.some(step => step.toolCallId === newStep.toolCallId)
+                        ? m.steps.map(step => step.toolCallId === newStep.toolCallId ? { ...step, ...newStep, result: step.result ?? newStep.result } : step)
+                        : [...m.steps, newStep] } : m,
+                );
+            });
+            if (sid === sessionId) listRef?.scrollBottom();
+        } else if (event === "done") {
+            loadingMap = { ...loadingMap, [sid]: false };
+            markChatUnread(sid);
+            updateSessionHistory(sid, (hist) => {
+                const h = ensureStreamingAssistant(hist, epoch);
+                const idx = streamingIndex(h, epoch);
+                return h.map((m, i) => {
+                    if (i !== idx) return m;
+                    return processAssistantMessage({
+                        ...m,
+                        content: data.response ?? "",
+                        streaming: false,
+                        justCompleted: true,
+                        thinkingExpanded: false,
+                        usage: data.usage ?? null,
+                        createdAt: data.timestamp ?? m.createdAt ?? null,
+                    });
+                });
+            });
+            if (sid === sessionId && !activeIsApp) {
+                listRef?.scrollBottom();
+            } else {
+                const preview = String(data.response ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
+                if (preview) busEmitLocal("notifications:push", {
+                    id: `chat:${sid}:${data.epoch ?? "turn"}:${data.seq ?? Date.now()}`,
+                    title: "Resposta concluída", message: preview,
+                    click: `${window.location.origin}${window.location.pathname}?open=chat&session=${encodeURIComponent(sid)}`,
+                    priority: 3, tags: [`notify_id:chat:${sid}`],
+                });
+            }
+        } else if (event === "error") {
+            loadingMap = { ...loadingMap, [sid]: false };
+            updateSessionHistory(sid, (hist) => {
+                const h = ensureStreamingAssistant(hist, epoch);
+                const idx = streamingIndex(h, epoch);
+                return h.map((m, i) =>
+                    i === idx
+                        ? {
+                              ...m,
+                              content: data.error,
+                              streaming: false,
+                              thinkingExpanded: false,
+                          }
+                        : m,
+                );
+            });
+        } else if (event === "timeout") {
+            loadingMap = { ...loadingMap, [sid]: false };
+            updateSessionHistory(sid, (hist) => {
+                const h = ensureStreamingAssistant(hist, epoch);
+                const idx = streamingIndex(h, epoch);
+                return h.map((m, i) => i === idx ? { ...m, content: "", streaming: false, timedOut: true, thinkingExpanded: false } : m);
+            });
+        }
+        // 'commit' é ignorado ao vivo — serve ao slicing do replay no servidor
+    }
+
+    // ── Reconexão de sessão ──────────────────────────────────────────
+    // Reata uma sessão possivelmente em andamento: se o agente ainda está
+    // respondendo, recarrega o histórico persistido (cobre tudo até o último
+    // commit) e replaya do buffer apenas o estado parcial não-persistido; o
+    // WS continua ao vivo dali em diante.
+    async function reconcileSession(sid) {
+        if (!sid) return;
+        const sessionAgentId = readSessionAgent(localStorage, sid);
+        const historyBefore = sessionCache[sid] || [];
+        const cursorBefore = cursorMap[sid];
+        const generation = (reconcileGeneration[sid] || 0) + 1;
+        reconcileGeneration[sid] = generation;
+        const status = await apiForAgent(sessionAgentId, `/sessions/${sid}/status`, "GET");
+        if (reconcileGeneration[sid] !== generation || cursorMap[sid] !== cursorBefore) return;
+        if (!status) return; // servidor inacessível — não mexe no estado
+
+        const cached = sessionCache[sid];
+        // A mensagem enviada localmente ainda pode não existir no histórico
+        // persistido quando o socket reconecta. Preserve esse eco até o replay
+        // confirmar `user_message`, pois ele é a única cópia visível neste
+        // intervalo.
+        const hasLocalEcho = cached?.some((item) => item?._localEchoContent);
+        const staleStreaming =
+            cached?.some((item) => item.streaming);
+
+        if (!status.active) {
+            const pendingEpochs = new Set(floatingPanels.filter((panel) => panel.sid === sid && panel.status === "running").map((panel) => panel.epoch));
+            if (busyOffers.has(sid)) pendingEpochs.add(busyOffers.get(sid).epoch);
+            if (pendingEpochs.size) {
+                const replay = await apiForAgent(sessionAgentId, "/chat/stream/reconnect", "POST", { session_id: sid });
+                if (reconcileGeneration[sid] !== generation || cursorMap[sid] !== cursorBefore) return;
+                const terminal = replay?.events?.at(-1);
+                if (["done", "error", "timeout"].includes(terminal?.event)) {
+                    finishFloating(sid, replay.epoch, terminal.event === "done" && !terminal.data?.cancelled ? "completed" : "interrupted");
+                    pendingEpochs.delete(replay.epoch);
+                }
+                if (replay?.active === false) {
+                    for (const epoch of pendingEpochs) finishFloating(sid, epoch, "interrupted");
+                }
+            }
+            // Turno terminou (ou servidor reiniciou) enquanto estávamos fora:
+            // se o cache tem bolha presa em streaming, recarrega do disco.
+            if (cached?.length || staleStreaming || loadingMap[sid] || hasLocalEcho) {
+                const data = await apiForAgent(sessionAgentId, historyPath(sid), "GET");
+                if (reconcileGeneration[sid] !== generation || cursorMap[sid] !== cursorBefore) return;
+                loadingMap = { ...loadingMap, [sid]: false };
+                const refreshed = mergeHistorySnapshot(sanitizeHistoryMessages(data || []), sessionCache[sid] || [], historyBefore, false);
+                if (refreshed.length > 0) sessionCache[sid] = refreshed;
+                markChatUnread(sid);
+                if (sid === sessionId) {
+                    history = sessionCache[sid] || history;
+                    await tick();
+                    await listRef?.scrollBottom(true);
+                }
+            }
+            return;
+        }
+
+        // Sessão ativa no servidor
+        if (cursorMap[sid] == null) {
+            // Sem estado ao vivo (página recém-aberta): o cache local pode
+            // conter tokens antigos que o replay repetiria — parte do
+            // histórico do disco, que cobre exatamente até o último commit.
+            if (!cached?.length) {
+                const data = await apiForAgent(sessionAgentId, historyPath(sid), "GET");
+                if (reconcileGeneration[sid] !== generation || cursorMap[sid] !== cursorBefore) return;
+                sessionCache[sid] = mergeHistorySnapshot(sanitizeHistoryMessages(data || []), sessionCache[sid] || [], historyBefore);
+                if (sid === sessionId) history = sessionCache[sid];
+            }
+        }
+
+        loadingMap = { ...loadingMap, [sid]: true };
+        const r = await apiForAgent(sessionAgentId, "/chat/stream/reconnect", "POST", {
+            session_id: sid,
+            epoch: cursorMap[sid]?.epoch ?? null,
+            last_event_id: cursorMap[sid]?.seq ?? null,
+        });
+        if (reconcileGeneration[sid] !== generation || cursorMap[sid] !== cursorBefore) return;
+        if (r?.cursor_mismatch) {
+            const data = await apiForAgent(sessionAgentId, historyPath(sid), "GET");
+            if (reconcileGeneration[sid] !== generation || cursorMap[sid] !== cursorBefore) return;
+            const refreshed = mergeHistorySnapshot(sanitizeHistoryMessages(data || []), sessionCache[sid] || [], historyBefore);
+            if (refreshed.length > 0) sessionCache[sid] = refreshed;
+            if (sid === sessionId) history = sessionCache[sid] || history;
+        }
+        for (const ev of r?.events ?? []) {
+            applyChatEvent(sid, ev.event, ev.data, Number(ev.id), ev.epoch || r.epoch);
+        }
+        if (r?.active && (!cursorMap[sid] || cursorMap[sid].epoch === r.epoch)) {
+            offerBusyActivity(sid, r.epoch);
+        }
+        if (!r?.active && !r?.done && !r?.error) {
+            loadingMap = { ...loadingMap, [sid]: false };
+        }
+        if (sid === sessionId) {
+            await tick();
+            await listRef?.scrollBottom(true);
+        }
+    }
+
+    // ── Envio (não-bloqueante) ───────────────────────────────────────
+    // POST /chat/send retorna imediatamente ({accepted} ou {queued}); os
+    // tokens/steps/done chegam pelo WS via applyChatEvent. Enviar durante uma
+    // resposta em andamento enfileira no servidor (estilo Claude) em vez de
+    // bloquear o input.
+    async function send(e) {
+        const detail = e?.detail ?? e;
+        const text =
+            typeof detail === "object"
+                ? detail.text ?? ""
+                : String(detail ?? "");
+        const attachments =
+            typeof detail === "object" ? detail.attachments ?? [] : [];
+
+        const targetSessionId = sessionId;
+        const spec = attachments.length === 0 && text.trim().match(/^\/spec(?:\s+([\s\S]+))?$/);
+        if (spec) {
+            openSpec(targetSessionId, spec[1] || "");
+            message = "";
+            clearComposerDraft(targetSessionId);
+            return;
+        }
+
+        if (text.trim() === "/clear") {
+            await handleClearSession(targetSessionId);
+            message = "";
+            clearComposerDraft(targetSessionId);
+            return;
+        }
+
+        if (!text && attachments.length === 0) return;
+
+        reconcileGeneration[targetSessionId] = (reconcileGeneration[targetSessionId] || 0) + 1;
+        const busy = !!loadingMap[targetSessionId];
+
+        tabs = tabs.map((t) => {
+            if (t.sessionId === targetSessionId && t.name === "Nova Missão") {
+                const preview =
+                    text.length > 30 ? text.slice(0, 30) + "…" : text;
+                return { ...t, name: preview || "Arquivo" };
+            }
+            return t;
+        });
+
+        let llmMessageContent = text;
+        if (attachments.length > 0) {
+            const attachmentParts = attachments
+                .map((a) => {
+                    const type = a.isImage
+                        ? "image"
+                        : a.mimetype?.startsWith("video/")
+                          ? "video"
+                          : a.mimetype?.startsWith("audio/")
+                            ? "audio"
+                            : "file";
+                    const reference = `\n[Attached reference: type=${type}; path=${a.path}; mime=${a.mimetype ?? "application/octet-stream"}; name=${a.name}]\n`;
+                    if (a.isText && a.textContent)
+                        return `\n\`\`\`\n// Path: ${a.path}\n${a.textContent}\n\`\`\`\n`;
+                    if (a.ocrText)
+                        return `\n[OCR automático: ${a.name}]\n${a.ocrText}\n[/OCR automático]\n`;
+                    return reference;
+                })
+                .join("");
+            llmMessageContent = text
+                ? `${text}\n${attachmentParts}`
+                : attachmentParts;
+        }
+
+        // Eco otimista: _localEchoContent permite ao pipeline de eventos
+        // reconhecer a confirmação (user_message/queued) sem duplicar a bolha
+        const retryMessage = detail?.retry === true ? (sessionCache[targetSessionId] || []).findLast(item => item.role === "user") : null;
+        const outgoingId = messageId(retryMessage) ?? newMessageId();
+        const outgoingMetadata = { ...detail?.metadata, messageId: outgoingId };
+        const userMsg = {
+            id: outgoingId,
+            role: "user",
+            content: text,
+            attachments,
+            metadata: outgoingMetadata,
+            _localEchoContent: llmMessageContent,
+            ...(busy ? { queued: true } : {}),
+        };
+        updateSessionHistory(targetSessionId, (hist) =>
+            hist.some(item => messageId(item) === outgoingId) ? hist : insertTurnMessage(hist, userMsg),
+        );
+        await listRef?.scrollBottom(true);
+
+        if (!busy) {
+            loadingMap = { ...loadingMap, [targetSessionId]: true };
+            updateSessionHistory(targetSessionId, ensureStreamingAssistant);
+        }
+
+        const r = await api("/chat/send", "POST", {
+            message: llmMessageContent,
+            session_id: targetSessionId,
+            settings: detail?.settings,
+            metadata: outgoingMetadata,
+            retry: detail?.retry === true,
+        });
+
+        if (!r?.accepted && !r?.queued && !r?.forwarded) {
+            // Falha de rede ou rejeição HTTP: mantém a mensagem do usuário e
+            // apresenta a causa na bolha de resposta.
+            loadingMap = { ...loadingMap, [targetSessionId]: false };
+            updateSessionHistory(targetSessionId, (hist) => {
+                const idx = hist.length - 1;
+                const last = hist[idx];
+                if (last?.role === "assistant" && last.streaming) {
+                    return hist.map((m, i) =>
+                        i === idx
+                            ? {
+                                  ...m,
+                                  content:
+                                      `Erro: ${r?.error || "não foi possível enviar a mensagem (falha de rede)."}`,
+                                  streaming: false,
+                                  thinkingExpanded: false,
+                              }
+                            : m,
+                    );
+                }
+                return hist;
+            });
+            return;
+        }
+
+        if (!cursorMap[targetSessionId] || cursorMap[targetSessionId].epoch === r.busyEpoch) {
+            offerBusyActivity(targetSessionId, r.busyEpoch);
+        }
+
+        clearComposerDraft(targetSessionId);
+        if (sessionId === targetSessionId) message = "";
+
+        // r.accepted / r.queued: tokens e confirmações chegam via WS
+    }
+
+    function animateComposerToDock() {
+        const first = composerStage?.getBoundingClientRect();
+        if (!first) return;
+        tick().then(() => {
+            const last = composerStage?.getBoundingClientRect();
+            if (!last) return;
+            const dx = first.left - last.left;
+            const dy = first.top - last.top;
+            composerStage.style.transition = "none";
+            composerStage.style.transform = `translate(${dx}px, ${dy}px) scale(1.035)`;
+            requestAnimationFrame(() => {
+                composerStage.style.transition = "transform 320ms cubic-bezier(.22,.8,.2,1)";
+                composerStage.style.transform = "";
+                window.setTimeout(() => {
+                    if (composerStage) composerStage.style.transition = "";
+                }, 340);
+            });
+        });
+    }
+
+    async function openDesktopComposition(payload) {
+        const detail = typeof payload === "object" && payload ? payload : { text: payload };
+        const text = String(detail.text ?? "").trim();
+        if (!text) return;
+
+        const suppliedId = String(detail.sessionId ?? desktopSession ?? "").trim();
+        const newId = /^[A-Za-z0-9_-]{1,200}$/.test(suppliedId) ? suppliedId : generateSessionId();
+        if (!suppliedId) await applyDefaultModelToNewSession(newId);
+        const next = createNewTopicWorkspace(newId, {
+            tabs,
+            appTabs,
+            loadingMap,
+            unreadMap,
+        });
+        tabs = next.tabs;
+        appTabs = next.appTabs;
+        activeTab = next.activeTab;
+        sessionId = next.sessionId;
+        history = next.history;
+        activeIsApp = next.activeIsApp;
+        loadingMap = next.loadingMap;
+        unreadMap = next.unreadMap;
+        refreshTrigger++;
+        if (detail.agentId) {
+            activeAgentId = writeSessionAgent(localStorage, newId, detail.agentId);
+            agentRuntime.activateAgent(activeAgentId);
+        }
+        await send({ detail: { ...detail, text } });
+    }
+
+    // O handoff inicial chega pela URL somente quando o Desktop ainda não tem
+    // uma janela do Shell. Ele precisa ser consumido antes do envio: caso a
+    // janela seja recriada (hot reload, restauração do Desktop ou navegação),
+    // manter `handoff` na URL faria a mesma mensagem ser enviada novamente.
+    function consumeDesktopHandoff() {
+        const text = String(handoff ?? "").trim();
+        if (!text) return null;
+
+        const detail = { text, sessionId: desktopSession, agentId };
+        handoff = undefined;
+        desktopSession = undefined;
+        agentId = undefined;
+
+        const url = new URL(window.location.href);
+        url.searchParams.delete("handoff");
+        url.searchParams.delete("desktopSession");
+        url.searchParams.delete("agentId");
+        window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+
+        return detail;
+    }
+
+    async function handleSelectSession(e) {
+        const { sessionId: newId, history: newHistory } = e.detail;
+        recordMobileNavigation({ kind: "chat", id: newId });
+        if (sessionCache[sessionId]) sessionCache[sessionId] = [...history];
+        const existing = tabs.find((t) => t.sessionId === newId);
+        if (!existing) {
+            tabs = [
+                ...tabs,
+                { sessionId: newId, name: "Nova Missão", pinned: false },
+            ];
+        }
+        activeTab = newId;
+        activeIsApp = false;
+        sessionId = newId;
+        fullSaveSessionState();
+        await activateSession(newId);
+        if (isMobile) closePanel();
+    }
+
+    async function handleSessionDelete(e) {
+        const payload = e?.detail ?? e;
+        const sid =
+            typeof payload === "string"
+                ? payload
+                : payload?.sessionId ?? payload;
+        tabs = tabs.filter((t) => t.sessionId !== sid);
+        appTabs = appTabs.filter((t) => t.id !== sid);
+        delete sessionCache[sid];
+        if (activeTab === sid) {
+            const fallback = tabs[0]?.sessionId;
+            activeTab = fallback;
+            activeIsApp = false;
+            fullSaveSessionState();
+            await activateSession(fallback);
+        }
+        fullSaveSessionState();
+    }
+
+    async function handleClearSession(sid) {
+        const target = sid || sessionId;
+        await api(`/sessions/${target}/clear`, "GET");
+        delete sessionCache[target];
+        delete cursorMap[target];
+        retiredEpochs.delete(target);
+        reconcileGeneration[target] = (reconcileGeneration[target] || 0) + 1;
+        loadingMap = { ...loadingMap, [target]: false };
+        if (target === sessionId) {
+            history = [];
+            await tick();
+        }
+        refreshTrigger++;
+    }
+
+    // ── App tabs ─────────────────────────────────────────────────────
     let appTabs = [];
+    // Workstation keeps a deterministic icon preview: iframe pixel capture is
+    // inconsistent under sandbox and origin restrictions.
     let activeIsApp = false;
     $: {
         const current = activeIsApp ? appTabs.find((tab) => tab.id === activeTab) : null;
@@ -532,9 +2397,29 @@
             : { category: "chat", contextId: "chat", contextLabel: "Chat" });
     }
     let appLoadingMap = {};
+    // Um iframe pode carregar antes de o listener ser associado em uma troca
+    // rápida de abas, ou nunca disparar `load` quando o navegador cancela uma
+    // navegação em segundo plano. O Workstation não pode ficar bloqueado por
+    // esse estado transitório: o indicador é apenas visual e expira rápido.
     const appLoadTimers = {};
     const APP_LOAD_FALLBACK_MS = 1200;
 
+    function finishAppLoad(id) {
+        if (!id) return;
+        if (appLoadTimers[id]) {
+            clearTimeout(appLoadTimers[id]);
+            delete appLoadTimers[id];
+        }
+        if (appLoadingMap[id]) appLoadingMap = { ...appLoadingMap, [id]: false };
+        if (appRefreshingMap[id]) appRefreshingMap = { ...appRefreshingMap, [id]: false };
+    }
+
+    function startAppLoad(id) {
+        if (!id) return;
+        finishAppLoad(id);
+        appLoadingMap = { ...appLoadingMap, [id]: true };
+        appLoadTimers[id] = setTimeout(() => finishAppLoad(id), APP_LOAD_FALLBACK_MS);
+    }
     let statusModal = null;
     let notificationCenterOpen = false;
     let notificationCount = 0;
@@ -571,6 +2456,68 @@
     $: appInfoInitials = String(appInfoTarget?.name || appInfoTarget?.packageName || "App")
         .trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "AP";
     $: appInfoDetails = buildAppDetails(appInfoTarget);
+    function buildAppDetails(app) {
+        if (!app) return [];
+        // The tab id is an internal compatibility key and can originate in an
+        // external opener. The sheet intentionally displays only canonical,
+        // safe package catalog metadata.
+        const relativeUrl = String(app.url || "").replace(/^https?:\/\/[^/]+/i, "") || "Not available";
+        return [
+            { label: "Package", value: app.packageName || "Unknown" },
+            ...(app.version ? [{ label: "Version", value: app.version }] : []),
+            ...(app.description ? [{ label: "Description", value: app.description }] : []),
+            ...(app.view ? [{ label: "View", value: app.view }] : []),
+            { label: "View role", value: app.default ? "Package home" : "Additional view" },
+            { label: "Mobile", value: app.mobileSupported === false ? "Not supported" : "Supported" },
+            ...(app.entrypoint ? [{ label: "Entrypoint", value: app.entrypoint }] : []),
+            ...(app.packageType ? [{ label: "Module type", value: app.packageType }] : []),
+            ...(app.license ? [{ label: "License", value: app.license }] : []),
+            ...(app.author ? [{ label: "Author", value: app.author }] : []),
+            ...(app.nodeEngine ? [{ label: "Node.js", value: app.nodeEngine }] : []),
+            ...(app.viewCount ? [{ label: "Package views", value: String(app.viewCount) }] : []),
+            ...(Number.isFinite(app.scriptCount) ? [{ label: "Scripts", value: String(app.scriptCount) }] : []),
+            ...(Number.isFinite(app.dependencyCount) ? [{ label: "Dependencies", value: String(app.dependencyCount) }] : []),
+            ...(app.keywords?.length ? [{ label: "Keywords", value: app.keywords.join(", ") }] : []),
+            ...(app.homepage ? [{ label: "Homepage", value: app.homepage }] : []),
+            ...(app.repository ? [{ label: "Repository", value: app.repository }] : []),
+            { label: "Route", value: relativeUrl },
+        ];
+    }
+
+    function openAppInfo() {
+        appMenuOpen = false;
+        appInfoTarget = activeAppInfo;
+        appInfoOpen = true;
+    }
+
+    async function bootstrapHeaderActions() {
+        try {
+            const catalog = await api("/apps/list", "GET", null, "shell");
+            if (Array.isArray(catalog)) headerActionCatalog = catalog;
+        } catch (error) {
+            // Ações de cabeçalho são extensão opcional. O app ativo segue
+            // disponível mesmo se o catálogo não puder ser atualizado.
+            console.warn("[header-actions] falha ao carregar contribuições:", error);
+        }
+    }
+
+    function runHeaderAction(action) {
+        const frame = iframeRefs[activeTab];
+        if (!action || !activeAppInfo || !frame?.contentWindow) return;
+        appMenuOpen = false;
+        frame.contentWindow.postMessage(headerActionMessage(action, activeAppInfo), window.location.origin);
+    }
+
+    function openCatalogAppInfo(event) {
+        appMenuOpen = false;
+        appInfoTarget = event.detail;
+        appInfoOpen = true;
+    }
+
+    function closeAppInfo() {
+        appInfoOpen = false;
+        appInfoTarget = null;
+    }
 
     $: rawTabs = [
         ...tabs.map((t) => ({ ...t, type: "chat" })),
@@ -585,6 +2532,102 @@
     }
     $: allTabs = tabOrder.map((id) => rawTabs.find((tab) => tab.sessionId === id)).filter(Boolean);
 
+    function handleOpenApp(e) {
+        const app = e.detail;
+        const existing = appTabs.find((t) => t.id === app.id);
+        recordMobileNavigation({ kind: "app", id: app.id });
+        if (existing) {
+            activeTab = app.id;
+            activeIsApp = true;
+            finishAppLoad(app.id);
+            appMenuOpen = false;
+            fullSaveSessionState();
+            if (isMobile) closePanel();
+            return;
+        }
+        const newAppTab = { ...app, type: "app" };
+        appTabs = [...appTabs, newAppTab];
+        activeTab = app.id;
+        activeIsApp = true;
+        appMenuOpen = false;
+        startAppLoad(app.id);
+        fullSaveSessionState();
+        if (isMobile) closePanel();
+    }
+
+    function shellControlState() {
+        const windows = appTabs.map((tab) => {
+            const catalogApp = shellControlApps.find((item) => item.id === tab.id || item.url === tab.url);
+            return {
+                id: tab.id,
+                appId: catalogApp?.appId || tab.id,
+                title: tab.name || catalogApp?.name || "App",
+                workspace: "shell",
+                isMinimized: false,
+                isMaximized: false,
+                isFocused: activeIsApp && activeTab === tab.id,
+            };
+        });
+        return {
+            activeWorkspace: "shell",
+            workspaces: [{ id: "shell", name: "Shell" }],
+            activeWindowId: activeIsApp ? activeTab : null,
+            windows,
+            apps: shellControlApps.map((item) => ({
+                appId: item.appId,
+                name: item.name,
+                description: item.description,
+                isOpen: windows.some((win) => win.appId === item.appId),
+                windowIds: windows.filter((win) => win.appId === item.appId).map((win) => win.id),
+            })),
+        };
+    }
+
+    async function loadShellControlApps() {
+        const response = await api("/apps/list", "GET", null, "shell");
+        const list = Array.isArray(response) ? response : [];
+        shellControlApps = list
+            .filter((item) => item?.url && item.default === true)
+            .map((item) => ({
+                appId: item.packageName || item.id || item.url,
+                id: item.id || item.url,
+                name: item.name || item.packageName || "App",
+                description: item.description || "",
+                url: item.url,
+                source: item,
+            }));
+        return shellControlApps;
+    }
+
+    async function shellControlCommand(action, payload) {
+        if (action === "list_apps" || action === "list_windows" || action === "get_state") return shellControlState();
+        if (action !== "open_app" && action !== "terminal_open") throw new Error("Ação não é suportada pelo Shell");
+        const appId = action === "terminal_open" ? "terminal" : String(payload?.appId || "").trim();
+        // O Desktop pode pedir uma aba assim que o WebSocket abre, antes de a
+        // consulta inicial do catálogo terminar. Resolve o catálogo aqui para
+        // que esse primeiro comando não seja descartado como "não encontrado".
+        if (!shellControlApps.length) await loadShellControlApps();
+        const target = shellControlApps.find((item) => item.appId === appId);
+        if (!target) throw new Error("App não encontrado no catálogo do Shell");
+        handleOpenApp({ detail: target.source });
+        await tick();
+        return shellControlState();
+    }
+
+    function installShellDesktopControl() {
+        const bridge = installShellControlBridge({
+            sessionId: () => sessionId,
+            state: shellControlState,
+            execute: shellControlCommand,
+        });
+        // Não bloqueia a conexão da ponte: o primeiro comando ainda pode
+        // carregar o catálogo via shellControlCommand.
+        loadShellControlApps().catch((error) => {
+            console.warn("[desktop-control] Shell não conseguiu carregar o catálogo", error);
+        });
+        return bridge;
+    }
+
     $: {
         sessionId;
         appTabs;
@@ -594,8 +2637,278 @@
         shellDesktopControl?.updateState();
     }
 
-    let busOffs = [];
+    // ── Deep-link (notificação push — ver packages/ntfy/AGENT.md) ────
+    // Abre (criando a aba se preciso) a sessão de chat de um sessionId que
+    // pode nem estar entre as abas já abertas neste device.
+    async function abrirChatPorDeepLink(sid) {
+        if (!sid) return;
+        recordMobileNavigation({ kind: "chat", id: sid });
+        const existing = tabs.find((t) => t.sessionId === sid);
+        if (!existing) {
+            tabs = [
+                ...tabs,
+                { sessionId: sid, name: "Nova Missão", pinned: false },
+            ];
+        }
+        activeTab = sid;
+        activeIsApp = false;
+        await activateSession(sid);
+        if (isMobile) closePanel();
+    }
 
+    // Resolve o app pelo id (mesma fonte que alimenta Apps.svelte/Sidebar:
+    // getActiveApps()/getPackageViews()) e reusa handleOpenApp para abrir a
+    // aba. Se o id for desconhecido, não faz nada (a Home abre normal).
+    async function abrirAppPorDeepLink(appTargetId) {
+        if (!appTargetId) return;
+        const existing = appTabs.find((t) => t.id === appTargetId);
+        if (existing) {
+            handleOpenApp({ detail: existing });
+            return;
+        }
+        const apps = await api("/apps/list", "GET", null, "shell");
+        const found = Array.isArray(apps)
+            ? apps.find((a) => a.id === appTargetId)
+            : null;
+        if (!found) {
+            console.warn(`[deep-link] app "${appTargetId}" não encontrado`);
+            return;
+        }
+        handleOpenApp({ detail: found });
+    }
+
+    // open=result: abre o resultado de um job de pacote. Se há `file` e o File
+    // Manager está instalado, abre-o com o arquivo selecionado; senão cai pro
+    // app do próprio pacote (`pkg`) na sua tela de resultado.
+    async function abrirResultadoPorDeepLink({ pkg: sourcePkg, file: resultFile }) {
+        const apps = await api("/apps/list", "GET", null, "shell");
+        const list = Array.isArray(apps) ? apps : [];
+        const fileApp = resultFile
+            ? list.find((a) => a?.url?.includes("/view/file-manager/"))
+            : null;
+        if (fileApp) {
+            const parts = resultFile.split("/");
+            const name = parts.pop();
+            const folder = parts.join("/");
+            const sep = fileApp.url.includes("?") ? "&" : "?";
+            const url = `${fileApp.url}${sep}path=${encodeURIComponent(folder)}&select=${encodeURIComponent(name)}`;
+            const id = `open:${url}`;
+            const existing = appTabs.find((t) => t.id === id);
+            if (existing) return handleOpenApp({ detail: existing });
+            return handleOpenApp({ detail: { id, name: fileApp.name || "Files", url, icon: fileApp.icon } });
+        }
+        // Fallback: abre o app do pacote de origem (mostra sua tela de resultado).
+        const pkgApp = sourcePkg
+            ? list.find((a) => a?.url?.includes(`/view/${sourcePkg}/`))
+            : null;
+        if (pkgApp) return handleOpenApp({ detail: pkgApp });
+        console.warn(`[deep-link] open=result: nem file-manager nem "${sourcePkg}" encontrados`);
+    }
+
+    // ── Bus de UI: open:app / open:iframe / open:canvas (ver views/lib/bus.js) ──
+    // Permite que qualquer widget/app dispare `$("open:app", pkg)` para um
+    // app abrir outro, `$("open:iframe", { url, title })` para abrir uma
+    // aba iframe arbitrária (o título vira o nome da aba), ou
+    // `$("open:canvas", { html })` para abrir o Canvas de verdade com HTML.
+    async function abrirAppPorPacote(pkg) {
+        if (!pkg) return;
+        // pkg pode ser o nome do pacote, o id do app, ou a própria url.
+        const existing = appTabs.find(
+            (t) => t.id === pkg || t.name === pkg || t.url === pkg,
+        );
+        if (existing) return handleOpenApp({ detail: existing });
+        const apps = await api("/apps/list", "GET", null, "shell");
+        const list = Array.isArray(apps) ? apps : [];
+        const target = String(pkg).toLowerCase();
+        const found =
+            list.find((a) => a.id === pkg || a.url === pkg) ||
+            list.find((a) => a?.url?.includes(`/view/${pkg}/`)) ||
+            list.find((a) => (a.name || "").toLowerCase() === target);
+        if (!found) {
+            console.warn(`[bus] open:app: "${pkg}" não encontrado`);
+            return;
+        }
+        handleOpenApp({ detail: found });
+    }
+
+    function abrirIframe(d = {}) {
+        const { url, title } = d;
+        if (!url) return;
+        const id = `iframe:${url}`;
+        const existing = appTabs.find((t) => t.id === id);
+        if (existing) return handleOpenApp({ detail: existing });
+        handleOpenApp({ detail: { id, name: title || "App", url } });
+    }
+
+    // Abre um arquivo como aba de App real — bridge do File Manager "Abrir em…".
+    // `d = { pkg?, url, title?, path? }`. A `url` já traz o path num query param,
+    // que a camada de views entrega como `export let` da página do App (ex.
+    // /view/code-editor/Embed?path=foo.js → `export let path`).
+    async function abrirAppComPath(d = {}) {
+        const { pkg, url, title } = d;
+        if (!url) return;
+        const id = `open:${url}`; // url inclui o path → uma aba por arquivo
+        const existing = appTabs.find((t) => t.id === id);
+        if (existing) return handleOpenApp({ detail: existing });
+        // Tenta herdar nome/ícone do App a partir de /apps/list (mesma fonte de
+        // abrirAppPorPacote); se não achar, usa só o título do opener.
+        let name = title || "App";
+        let icon;
+        try {
+            const apps = await api("/apps/list", "GET", null, "shell");
+            const list = Array.isArray(apps) ? apps : [];
+            const found = pkg
+                ? list.find((a) => a?.url?.includes(`/view/${pkg}/`))
+                : null;
+            if (found) {
+                name = title || found.name || name;
+                icon = found.icon;
+            }
+        } catch {
+            /* segue sem ícone/nome do catálogo */
+        }
+        handleOpenApp({ detail: { id, name, url, icon } });
+    }
+
+    function abrirCaminhoInterno(path, label = "Página") {
+        if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//")) return;
+        return abrirAppComPath({ url: path, title: label });
+    }
+
+    function abrirPreviewNoFileManager(detail = {}) {
+        const url = filePreviewUrl(detail);
+        if (!url) return;
+        return abrirAppComPath({ pkg: "file-manager", url, title: detail.title || detail.name || "Preview" });
+    }
+
+    let busOffs = [];
+    function setupWidgetBus() {
+        bootstrapPackageWidgets();
+        bootstrapMessageActions();
+        // Ponte front→back: eventos logos:/think: (ou {server:true}) viajam
+        // pelo WS e viram dispatchEvent no backend.
+        setServerForwarder((event, detail) =>
+            agentRuntime.send({ type: "bus:emit", event, detail }),
+        );
+        busOffs.push(busOn("open:app", (pkg) => abrirAppPorPacote(pkg)));
+        busOffs.push(busOn("shell:loading", (detail) => setGlobalLoading(detail)));
+        busOffs.push(busOn("shell:reload", () => {
+            // O widget vive em iframe; o Shell é quem pode resetar toda a
+            // página e reconstruir os widgets usando o cache já limpo.
+            window.location.reload();
+        }));
+        busOffs.push(busOn("agent:deep-link", (target) => {
+            if (target?.type === "chat") return abrirChatPorDeepLink(target.session);
+            if (target?.type === "app") return abrirAppPorDeepLink(target.app);
+            if (target?.type === "result") return abrirResultadoPorDeepLink(target);
+        }));
+        busOffs.push(busOn("open:iframe", (d) => abrirIframe(d)));
+        busOffs.push(busOn("open:with", (d) => abrirAppComPath(d)));
+        busOffs.push(busOn(FILE_MANAGER_PREVIEW_EVENT, (d) => abrirPreviewNoFileManager(d)));
+        // Um pacote ou controle local pode pedir uma view modal sem precisar
+        // conhecer o estado visual do Shell. URLs relativas evitam que esse
+        // canal vire uma abertura arbitrária de conteúdo externo.
+        busOffs.push(busOn("modal-ui", (modal) => {
+            if (!modal?.label || typeof modal.url !== "string" || !modal.url.startsWith("/")) return;
+            statusModal = { label: modal.label, url: modal.url };
+        }));
+        // Permite que um package (rodando em iframe) abra o Canvas de verdade
+        // via parent.postMessage({source:"aurora", type:"open:canvas", detail:{html}}),
+        // mesmo caminho que MessageList usa internamente (handleOpenCanvas).
+        busOffs.push(busOn("open:canvas", (d) => handleOpenCanvas({ detail: d || {} })));
+        busOffs.push(busOn("message-actions:refresh", () => bootstrapMessageActions()));
+        // A menu contribution runs one iframe below the Shell. Forward a
+        // selected central notification to the Desktop host, which owns the
+        // native governance approval overlay.
+        busOffs.push(busOn("notifications:activate", (notification) => {
+            if (window.parent === window) return;
+            window.parent.postMessage({
+                source: "thinkiac-shell",
+                type: "notifications:activate",
+                detail: notification,
+            }, window.location.origin);
+        }));
+        busOffs.push(busOn("structured-input:resolved", (detail) => {
+            if (!detail?.text || detail.sessionId !== sessionId) return;
+            send({ detail: { text: detail.text } });
+        }));
+        // Observabilidade da volta (back→front): loga o pong da demo.
+        busOffs.push(
+            busOn("logos:pong", (d) => console.log("[bus] logos:pong", d)),
+        );
+    }
+
+    // ── Windows: handlers vindos do Sidebar / Windows ────────────────
+    function handleSelectApp(e) {
+        const id = typeof e === "string" ? e : e?.detail ?? e;
+        if (!appTabs.some((tab) => tab.id === id)) return;
+        activeTab = id;
+        activeIsApp = true;
+        // A tab can be selected again after its iframe load event was dropped
+        // while it was backgrounded. Never let that stale loading state cover
+        // the restored package view.
+        finishAppLoad(id);
+        fullSaveSessionState();
+        if (isMobile) closePanel();
+    }
+
+    function handleCloseApp(e) {
+        const id = typeof e === "string" ? e : e?.detail ?? e;
+        finishAppLoad(id);
+        appTabs = appTabs.filter((t) => t.id !== id);
+        if (activeTab === id) {
+            activeTab = sessionId;
+            activeIsApp = false;
+        }
+        fullSaveSessionState();
+    }
+
+    function handleCloseAllApps() {
+        Object.keys(appLoadTimers).forEach(finishAppLoad);
+        const next = closeAllAppTabs({ appTabs, activeTab, activeIsApp, sessionId });
+        appTabs = next.appTabs;
+        activeTab = next.activeTab;
+        activeIsApp = next.activeIsApp;
+        fullSaveSessionState();
+    }
+
+    function handleReorderApps(event) {
+        const { id, targetId } = event?.detail || {};
+        const from = appTabs.findIndex((tab) => tab.id === id);
+        const to = appTabs.findIndex((tab) => tab.id === targetId);
+        if (from < 0 || to < 0 || from === to) return;
+        const next = [...appTabs];
+        const [tab] = next.splice(from, 1);
+        next.splice(to, 0, tab);
+        appTabs = next;
+        fullSaveSessionState();
+    }
+
+    function handleOpenSeparateWindow(event) {
+        if (!desktopHost) return;
+        const { tab, pointer } = event?.detail?.tab ? event.detail : { tab: event?.detail, pointer: null };
+        if (!tab?.sessionId) return;
+        const detail = tab.type === "app"
+            ? { kind: "app", appId: tab.id || tab.sessionId }
+            : { kind: "chat", sessionId: tab.sessionId };
+        window.parent.postMessage({
+            source: "thinkiac-shell",
+            type: "open:shell-window",
+            detail: { ...detail, title: tab.name, pointer },
+        }, window.location.origin);
+    }
+
+    function handleSelectChat(e) {
+        const id = typeof e === "string" ? e : e?.detail ?? e;
+        handleSelectTab(id);
+    }
+
+    function handleCloseChat(e) {
+        const id = typeof e === "string" ? e : e?.detail ?? e;
+        handleCloseTab(id);
+    }
+
+    // ── Nome da sessão ativa ─────────────────────────────────────────
     $: activeTabName = (() => {
         if (activeIsApp)
             return appTabs.find((t) => t.id === activeTab)?.name ?? "App";
@@ -604,6 +2917,47 @@
 
     $: chatTabsForWindows = tabs.map((t) => ({ ...t, type: "chat" }));
 
+    async function onStructuredSend(e) {
+        const handlerStep = structuredProps?.find((step) => step?.submitEvent || step?.localAction);
+        const detail = e?.detail ?? {};
+        if (!handlerStep) {
+            send(e);
+            detail.acknowledge?.();
+            return;
+        }
+        // Use a rota confirmável para aprovações de governança. O envio WS é
+        // fire-and-forget e antes fazia o botão parecer aceito sem gravar nada.
+        if (handlerStep.governanceDecisionId) {
+            const approved = detail.responses?.[structuredProps.indexOf(handlerStep)] === handlerStep.confirmLabel;
+            try {
+                const response = await fetch('/cognitive-governance/confirmations/resolve', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sessionId, decisionId: handlerStep.governanceDecisionId, approved }),
+                });
+                const result = await response.json().catch(() => null);
+                if (!response.ok || result?.success === false || !(result?.data?.status || result?.status)) {
+                    throw new Error(result?.error || `Não foi possível registrar a aprovação (HTTP ${response.status}).`);
+                }
+                if (lastMessage) {
+                    lastMessage._structuredData = null;
+                    history = [...history];
+                    sessionCache[sessionId] = [...history];
+                }
+                detail.acknowledge?.();
+            } catch (error) {
+                detail.reject?.(error?.message);
+            }
+            return;
+        }
+        busEmit(handlerStep.submitEvent, {
+            sessionId, submissionId: `${sessionId}:${Date.now()}`,
+            responseEvent: handlerStep.responseEvent, steps: structuredProps,
+            responses: detail.responses, text: detail.text,
+        });
+        detail.acknowledge?.();
+    }
+
+    // Mantém a subscrição WS sincronizada com as abas de chat abertas
     $: agentRuntime.subscribeAll(tabs.map((t) => t.sessionId));
     $: if (agentRuntime.isReady()) {
         agentRuntime.setUiState({
@@ -611,7 +2965,236 @@
         });
     }
 
-    onMount(() => mountShell());
+    function createUiSnapshot() {
+        const elements = [...document.querySelectorAll("button, a, input, textarea, [role='button']")]
+            .slice(0, 120)
+            .map((el, index) => ({
+                index,
+                tag: el.tagName.toLowerCase(),
+                label: (el.getAttribute("aria-label") || el.getAttribute("title") || el.textContent || "")
+                    .trim().replace(/\s+/g, " ").slice(0, 120),
+                disabled: !!el.disabled,
+            }))
+            .filter((el) => el.label);
+        return {
+            route: `${window.location.pathname}${window.location.search}`,
+            activeChatSessionId: activeIsApp ? null : sessionId,
+            elements,
+            updatedAt: new Date().toISOString(),
+        };
+    }
+
+    onMount(() => {
+        let disposed = false;
+        let activityKey;
+        function readActivityPreference(event) {
+            if (!activityKey || (event?.key != null && event.key !== activityKey)) return;
+            try { activityPreference = localStorage.getItem(activityKey); }
+            catch { activityPreference = null; }
+        }
+        window.addEventListener("storage", readActivityPreference);
+        getActivityPreferenceKey().then((key) => {
+            if (disposed) return;
+            activityKey = key;
+            readActivityPreference();
+        }).catch((error) => console.warn("[shell] atividade durante o processamento:", error.message));
+        nativeApp = Boolean(window.FlutterBridge?.postMessage);
+        desktopHost = isHostedByDesktop(window);
+        if (!desktopHost && surface !== "detached") {
+            const bridge = installShellDesktopControl();
+            if (disposed) bridge.stop();
+            else shellDesktopControl = bridge;
+        }
+        theme = getTheme();
+        activeAgentId = readSessionAgent(localStorage, sessionId);
+        agentRuntime.activateAgent(activeAgentId);
+        loadSessionPreferences();
+        checkMobile();
+        layoutReady = true;
+
+        bootstrapBackgroundViews().then(() => publishBackgroundContext({ category: "chat", contextId: "chat", contextLabel: "Chat" }));
+
+        // ── Canal WS de eventos de chat ──
+        agentRuntime.on((envelope) => {
+            const msg = envelope.message;
+            if (msg.type === "chat:event") {
+                if (envelope.agentId !== readSessionAgent(localStorage, msg.session_id)) return;
+                applyChatEvent(msg.session_id, msg.event, msg.data, msg.seq, msg.epoch);
+            } else if (msg.type === "sessions:updated") {
+                refreshTrigger++;
+                if (history.length === 0) maybeLoadRecentSessions();
+            } else if (msg.type === "bus:event") {
+                if (msg.event === "tema:activated") window.dispatchEvent(new Event(THEME_REFRESH));
+                // Evento vindo do backend → re-emite no bus local (sem
+                // reencaminhar, para não criar loop).
+                busEmitLocal(msg.event, msg.detail);
+            }
+        });
+        // A cada (re)abertura do socket, reconcilia as sessões abertas —
+        // cobre tanto o primeiro load (sessão pode estar respondendo desde
+        // antes do refresh) quanto quedas de conexão no meio do stream.
+        agentRuntime.onReopen((reopenedAgentId) => {
+            agentRuntime.subscribeAll(tabs.map((t) => t.sessionId));
+            agentRuntime.setUiState({
+                activeChatSessionId: activeIsApp ? null : sessionId,
+            });
+            for (const t of tabs) {
+                if (readSessionAgent(localStorage, t.sessionId) === reopenedAgentId) reconcileSession(t.sessionId);
+            }
+        });
+        agentRuntime.onCommand(({ agentId: commandAgentId, command }) => {
+            if (commandAgentId !== activeAgentId) return;
+            if (command?.type === "navigate" && typeof command.path === "string" && command.path.startsWith("/") && !command.path.startsWith("//")) {
+                window.location.assign(command.path);
+            } else if (command?.type === "request-snapshot") {
+                agentRuntime.sendSnapshot(createUiSnapshot());
+            }
+        });
+        agentRuntime.connectAll();
+
+        // Registra widgets contribuídos por pacotes e liga o bus de UI.
+        setupWidgetBus();
+        // Descobre itens de menu contribuídos por pacotes (manifest.menu).
+        bootstrapMenuItems();
+        // Descobre ações de cabeçalho declaradas por addons e pacotes.
+        bootstrapHeaderActions();
+        // As ações contextuais não tornam seus pacotes apps do catálogo.
+        // Consulta a disponibilidade explicitamente para nunca oferecer uma
+        // rota que não está instalada neste Runtime.
+        loadChatFeatureAvailability();
+
+        // Tentar restaurar estado antes de carregar o workspace
+        const restored = surface !== "detached" && fullRestoreSessionState();
+        if (restored && tabs.length > 0) {
+            // Se restaurou, ativar a sessão restaurada
+            if (activeIsApp) {
+                // App tabs são mantidas, não ativa sessão de chat
+            } else {
+                // Ativar a sessão restaurada
+                activateSession(sessionId).catch(() => {});
+            }
+        }
+        loadSystem();
+        if (surface !== "detached" && (!restored || !tabs.length)) loadWorkspace();
+
+        // A entrada atual é a base da navegação interna. Ela é substituída,
+        // nunca acrescentada, para preservar a rota que abriu o Shell.
+        replaceMobileBrowserHistoryEntry();
+
+        // Deep-link vindo de notificação push (ver packages/ntfy/AGENT.md)
+        // — tem prioridade sobre a sessão restaurada/padrão acima.
+        if (open === "chat" && session) {
+            abrirChatPorDeepLink(session);
+        } else if (open === "app" && app) {
+            if (detachedApp) {
+                abrirAppPorDeepLink(app)
+                    .then(() => (detachedAppError = appTabs.length === 0))
+                    .catch(() => (detachedAppError = true));
+            } else {
+                abrirAppPorDeepLink(app);
+            }
+        } else if (open === "result") {
+            abrirResultadoPorDeepLink({ pkg, file });
+        } else if (open === "path") {
+            if (!detachedApp) {
+                abrirCaminhoInterno(url, title || "Página inicial");
+            } else if (typeof url === "string" && url.startsWith("/") &&
+                !url.startsWith("//") && new URL(url, window.location.origin).origin === window.location.origin) {
+                abrirIframe({ url, title });
+            } else {
+                detachedAppError = true;
+            }
+        }
+        if (open === "chat" && listen === "1") {
+            tick().then(() => window.dispatchEvent(
+                new CustomEvent("thinkiac:shell:start-dictation"),
+            ));
+        }
+
+        // A URL é usada somente para a primeira abertura. Nas seguintes, o
+        // Desktop envia diretamente ao iframe focado para não recarregar a
+        // janela nem criar uma segunda sessão.
+        const initialDesktopHandoff = consumeDesktopHandoff();
+        if (initialDesktopHandoff) openDesktopComposition(initialDesktopHandoff);
+        const onDesktopMessage = (event) => {
+            const data = event.data;
+            if (data?.source !== "thinkiac-desktop") return;
+            if (data.type === "shell:new-message") {
+                openDesktopComposition(data.detail);
+            } else if (data.type === "shell:open-session") {
+                handleSelectSession({ detail: { sessionId: data.detail?.sessionId } });
+            } else if (data.type === "shell:stop") {
+                handleStop(data.detail?.sessionId);
+            }
+        };
+        window.addEventListener("message", onDesktopMessage);
+        window.addEventListener(OPEN_LOCAL_SHELL_WINDOW, openLocalShellWindow);
+        setupGestureProtocol();
+
+        // A altura do composer não é fixa: o textarea, anexos e controles
+        // opcionais podem crescer sem uma nova mensagem. A MessageList usa
+        // esta medida para nunca terminar atrás dele.
+        let composerObserver = null;
+        tick().then(() => {
+            measureComposerDock();
+            if (typeof ResizeObserver !== "undefined" && composerStage) {
+                composerObserver = new ResizeObserver(measureComposerDock);
+                composerObserver.observe(composerStage);
+            }
+        });
+
+        window.addEventListener("resize", checkMobile);
+        window.addEventListener("popstate", handleMobileBrowserBack);
+        window.addEventListener("online", handleOnline);
+        window.addEventListener("offline", handleOffline);
+
+        // ── Eventos de persistência ──
+        window.addEventListener("beforeunload", fullSaveSessionState);
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden) fullSaveSessionState();
+        });
+        // Salvar periodicamente
+        const persistInterval = setInterval(fullSaveSessionState, 30000);
+
+        // Verifica estado inicial
+        if (!navigator.onLine) {
+            handleOffline();
+        }
+
+        // A confirmação ocorre no próximo frame, quando a árvore Svelte já
+        // foi hidratada e a WebView pode remover seu loading nativo com
+        // segurança. Não depende de consultas frágeis ao DOM.
+        requestAnimationFrame(() => {
+            showLoading = false;
+            postEdgeStatus({ type: "ready", surface: floatingShell ? "floating-shell" : "default" });
+        });
+
+        return () => {
+            window.removeEventListener(OPEN_LOCAL_SHELL_WINDOW, openLocalShellWindow);
+            composerObserver?.disconnect();
+            disposed = true;
+            shellDesktopControl?.stop();
+            disposeBackgroundViews();
+            for (const off of busOffs) off?.();
+            busOffs = [];
+            for (const off of gestureOffs) off?.();
+            gestureOffs = [];
+            window.removeEventListener("storage", readActivityPreference);
+            window.removeEventListener("resize", checkMobile);
+            window.removeEventListener("popstate", handleMobileBrowserBack);
+            window.removeEventListener("online", handleOnline);
+            window.removeEventListener("offline", handleOffline);
+            window.removeEventListener("beforeunload", fullSaveSessionState);
+            window.removeEventListener("message", onDesktopMessage);
+            document.removeEventListener(
+                "visibilitychange",
+                fullSaveSessionState,
+            );
+            if (reconnectTimer) clearInterval(reconnectTimer);
+            if (globalLoadingTimer) clearTimeout(globalLoadingTimer);
+            if (persistInterval) clearInterval(persistInterval);
+        };
+    });
 </script>
 
 <svelte:head>
@@ -696,16 +3279,16 @@
     {/if}
 
     {#if isMobile && !floatingShell && mobileHeaderCollapsed}
-        <nav class="mobile-fullscreen-sidebar-controls" aria-label="Open side panels">
+        <nav class="mobile-fullscreen-sidebar-controls" aria-label="Abrir painéis laterais">
             {#if mobilePanel !== "right"}
                 <button
                     type="button"
                     class="mobile-fullscreen-sidebar-toggle mobile-fullscreen-sidebar-toggle-left"
                     class:open={mobilePanel === "left"}
                     on:click={openLeft}
-                    aria-label={mobilePanel === "left" ? "Close conversations panel" : "Open conversations panel"}
+                    aria-label={mobilePanel === "left" ? "Fechar painel de conversas" : "Abrir painel de conversas"}
                     aria-expanded={mobilePanel === "left"}
-                    title={mobilePanel === "left" ? "Close conversations panel" : "Open conversations panel"}
+                    title={mobilePanel === "left" ? "Fechar painel de conversas" : "Abrir painel de conversas"}
                 >
                     <svg viewBox="0 0 16 24" width="10" height="16" fill="none" aria-hidden="true">
                         <path d="m5 4 7 8-7 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -718,9 +3301,9 @@
                     class="mobile-fullscreen-sidebar-toggle mobile-fullscreen-sidebar-toggle-right"
                     class:open={mobilePanel === "right"}
                     on:click={openRight}
-                    aria-label={mobilePanel === "right" ? "Close applications panel" : "Open applications panel"}
+                    aria-label={mobilePanel === "right" ? "Fechar painel de aplicativos" : "Abrir painel de aplicativos"}
                     aria-expanded={mobilePanel === "right"}
-                    title={mobilePanel === "right" ? "Close applications panel" : "Open applications panel"}
+                    title={mobilePanel === "right" ? "Fechar painel de aplicativos" : "Abrir painel de aplicativos"}
                 >
                     <svg viewBox="0 0 16 24" width="10" height="16" fill="none" aria-hidden="true">
                         <path d="m11 4-7 8 7 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -744,7 +3327,7 @@
             <button
                 class="push-catcher"
                 on:click={closePanel}
-                aria-label="Close drawer"
+                aria-label="Fechar gaveta"
             ></button>
         {/if}
         <!-- Tab bar desktop -->
@@ -771,53 +3354,405 @@
         <!-- Os menus de Widget permanecem acessíveis também nas views de
              pacote. Os controles específicos do pacote entram ao lado do
              nome, sem substituir os atalhos declarativos das gavetas. -->
-        <MobileHeader
-            {isMobile} {floatingShell} {activeIsApp} {openLeft}
-            {mobileHome} {goForwardMobile} {canGoForwardMobile} {activeTabName}
-            {activeHeaderActions} {runHeaderAction} {openAppInfo} {enterMobileFullscreen}
-            {refreshMobileApp} {appRefreshingMap} {activeTab} {closeActiveMobileTab}
-            {openRight} {goBackMobile} {canGoBackMobile} {openChatInfo}
-            {refreshMobileChat} {chatRefreshing} {chatFeatureAvailability} {openArtifactLibrary}
-            {openBag}
-            bind:mobileHeaderCollapsed bind:appMenuOpen bind:chatMenuOpen />
+        {#if isMobile && !floatingShell}
+            <div class="mobile-topbar-dock" class:collapsed={mobileHeaderCollapsed}>
+            <div
+                class="mobile-topbar"
+                class:collapsed={mobileHeaderCollapsed}
+                aria-hidden={mobileHeaderCollapsed}
+                inert={mobileHeaderCollapsed}
+            >
+                {#if activeIsApp}
+                    <button class="mtb-btn" on:click={openLeft} aria-label="Docks and sessions"><svg viewBox="0 0 16 16" fill="none" width="17" height="17"><path d="M2 4.5h12M2 8h12M2 11.5h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+                    <button class="mtb-btn" on:click={mobileHome} aria-label="Back" title="Back">
+                        <svg viewBox="0 0 16 16" fill="none" width="17" height="17"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                    <button class="mtb-btn" on:click={goForwardMobile} disabled={!canGoForwardMobile} aria-label="Forward" title="Forward">
+                        <svg viewBox="0 0 16 16" fill="none" width="17" height="17" aria-hidden="true"><path d="m6 3 5 5-5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                    <button
+                        type="button"
+                        class="mtb-app-title"
+                        on:click={() => (mobileHeaderCollapsed = true)}
+                        aria-label={`Collapse header for ${activeTabName}`}
+                        title="Collapse header"
+                    >{activeTabName}</button>
+                    <div class="mtb-app-menu" on:click|stopPropagation>
+                        <button class="mtb-btn" class:active={appMenuOpen} on:click={() => (appMenuOpen = !appMenuOpen)} aria-label="App options" aria-expanded={appMenuOpen}>
+                            <svg viewBox="0 0 16 16" fill="currentColor" width="17" height="17" aria-hidden="true"><circle cx="3" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="13" cy="8" r="1.25"/></svg>
+                        </button>
+                        {#if appMenuOpen}
+                            <div class="mtb-app-dropdown" role="menu" aria-label="App options">
+                                {#each activeHeaderActions as action (`${action.sourcePackage}:${action.id}`)}
+                                    <button type="button" role="menuitem" class="mtb-header-action" on:click={() => runHeaderAction(action)}>
+                                        <span><strong>{action.label}</strong>{#if action.description}<small>{action.description}</small>{/if}</span>
+                                    </button>
+                                {/each}
+                                <div class="mtb-menu-actions" aria-label="Package actions">
+                                    <button type="button" role="menuitem" on:click={openAppInfo} aria-label="Information" title="Information"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.75" stroke="currentColor" stroke-width="1.35"/><path d="M8 7.1v4M8 4.75v.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+                                    <button type="button" role="menuitem" on:click={enterMobileFullscreen} aria-label="Full Screen" title="Full Screen"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m6.25 2.75-3.5 3.5m0 0V3.4m0 2.85H5.6m4.15 7 3.5-3.5m0 0v2.85m0-2.85H10.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                                    <button type="button" role="menuitem" on:click={refreshMobileApp} disabled={appRefreshingMap[activeTab]} aria-label="Refresh" title="Refresh"><svg class:refreshing={appRefreshingMap[activeTab]} viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13 5.5A5.5 5.5 0 1 0 13.2 10M13 2.7v3h-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                                    <button type="button" role="menuitem" on:click={closeActiveMobileTab} aria-label="Close" title="Close"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m5 5 6 6m0-6-6 6" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg></button>
+                                </div>
+                            </div>
+                        {/if}
+                    </div>
+                    <button class="mtb-btn" on:click={openRight} aria-label="Apps"><svg viewBox="0 0 20 20" fill="none" width="17" height="17"><rect x="2" y="2" width="7" height="7" rx="1.6" stroke="currentColor" stroke-width="1.4"/><rect x="11" y="2" width="7" height="7" rx="1.6" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="11" width="7" height="7" rx="1.6" stroke="currentColor" stroke-width="1.4"/><rect x="11" y="11" width="7" height="7" rx="1.6" stroke="currentColor" stroke-width="1.4"/></svg></button>
+                {:else}
+                    <button class="mtb-btn" on:click={openLeft} aria-label="Docks and sessions"><svg viewBox="0 0 16 16" fill="none" width="17" height="17"><path d="M2 4.5h12M2 8h12M2 11.5h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+                    <button class="mtb-btn" on:click={goBackMobile} disabled={!canGoBackMobile} aria-label="Back" title="Back">
+                        <svg viewBox="0 0 16 16" fill="none" width="17" height="17" aria-hidden="true"><path d="M10 3 5 8l5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                    <button class="mtb-btn" on:click={goForwardMobile} disabled={!canGoForwardMobile} aria-label="Forward" title="Forward">
+                        <svg viewBox="0 0 16 16" fill="none" width="17" height="17" aria-hidden="true"><path d="m6 3 5 5-5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                    <button
+                        type="button"
+                        class="mtb-title"
+                        on:click={() => (mobileHeaderCollapsed = true)}
+                        aria-label={`Collapse header for ${activeTabName}`}
+                        title="Collapse header"
+                    ><span class="mtb-title-text">{activeTabName}</span></button>
+                    <div class="mtb-app-menu" on:click|stopPropagation>
+                        <button class="mtb-btn" class:active={chatMenuOpen} on:click={() => (chatMenuOpen = !chatMenuOpen)} aria-label="Chat options" aria-expanded={chatMenuOpen}>
+                            <svg viewBox="0 0 16 16" fill="currentColor" width="17" height="17" aria-hidden="true"><circle cx="3" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="13" cy="8" r="1.25"/></svg>
+                        </button>
+                        {#if chatMenuOpen}
+                            <div class="mtb-app-dropdown" role="menu" aria-label="Chat options">
+                                <div class="mtb-menu-actions" aria-label="Chat actions">
+                                    <button type="button" role="menuitem" on:click={openChatInfo} aria-label="Information" title="Information"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.75" stroke="currentColor" stroke-width="1.35"/><path d="M8 7.1v4M8 4.75v.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+                                    <button type="button" role="menuitem" on:click={enterMobileFullscreen} aria-label="Full Screen" title="Full Screen"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m6.25 2.75-3.5 3.5m0 0V3.4m0 2.85H5.6m4.15 7 3.5-3.5m0 0v2.85m0-2.85H10.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                                    <button type="button" role="menuitem" on:click={refreshMobileChat} disabled={chatRefreshing} aria-label="Refresh" title="Refresh"><svg class:refreshing={chatRefreshing} viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13 5.5A5.5 5.5 0 1 0 13.2 10M13 2.7v3h-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                                    <button type="button" role="menuitem" on:click={closeActiveMobileTab} aria-label="Close" title="Close"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m5 5 6 6m0-6-6 6" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg></button>
+                                </div>
+                                {#if chatFeatureAvailability.artifacts}
+                                    <button type="button" role="menuitem" on:click={openArtifactLibrary}>
+                                        <span class="mtb-menu-icon"><svg viewBox="0 0 16 16" fill="none" width="16" height="16" aria-hidden="true"><path d="M3 2.75h6.2l3.8 3.8v6.7H3z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M9.2 2.75v3.8H13M5.4 9.25h5.2m-5.2 2.25h3.4" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                                        <span><strong>Artifacts</strong><small>Browse generated files</small></span>
+                                    </button>
+                                {/if}
+                                {#if chatFeatureAvailability.evidence}
+                                    <button type="button" role="menuitem" on:click={openSessionEvidence}>
+                                        <span class="mtb-menu-icon"><svg viewBox="0 0 16 16" fill="none" width="16" height="16" aria-hidden="true"><path d="M3 3h10v10H3zM3 6h10m-7 3h4" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                                        <span><strong>Evidências</strong><small>Ver informações salvas</small></span>
+                                    </button>
+                                {/if}
+                                {#if chatFeatureAvailability.bags}
+                                    <button type="button" role="menuitem" on:click={openBag}>
+                                        <span class="mtb-menu-icon"><svg viewBox="0 0 16 16" fill="none" width="16" height="16" aria-hidden="true"><path d="M3 2.5h10v11H3z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M5.25 5.5h5.5M5.25 8h5.5M5.25 10.5h3.4" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg></span>
+                                        <span><strong>Bag</strong><small>View session plan</small></span>
+                                    </button>
+                                {/if}
+                            </div>
+                        {/if}
+                    </div>
+                    <button class="mtb-btn" on:click={openRight} aria-label="Apps"><svg viewBox="0 0 20 20" fill="none" width="17" height="17"><rect x="2" y="2" width="7" height="7" rx="1.6" stroke="currentColor" stroke-width="1.4"/><rect x="11" y="2" width="7" height="7" rx="1.6" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="11" width="7" height="7" rx="1.6" stroke="currentColor" stroke-width="1.4"/><rect x="11" y="11" width="7" height="7" rx="1.6" stroke="currentColor" stroke-width="1.4"/></svg></button>
+                {/if}
+            </div>
+            {#if mobileHeaderCollapsed}
+                <div class="mobile-fullscreen-center">
+                    <button type="button" class="mobile-topbar-toggle" on:click={() => (mobileHeaderCollapsed = false)} aria-expanded="false" aria-label="Mostrar cabeçalho" title="Mostrar cabeçalho">
+                        <svg viewBox="0 0 20 12" width="18" height="11" fill="none" aria-hidden="true"><path d="M3 3.5 10 9l7-5.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    </button>
+                </div>
+            {/if}
+            </div>
+        {/if}
 
         <div class="tab-content">
-            <ConversationPanel
-                {activeIsApp} {composerDockHeight} {isMobile} {historyTruncated}
-                {loadFullHistory} {loadingFullHistory} {history} {activeAgent}
-                {activeTab} {loadingMap} {handleOpenCanvas} {handleResolvePermission}
-                {handleMessageFeedback} {retryTimedOutTurn} {abrirChatPorDeepLink}
-                bind:listRef bind:message>
-                <ComposerArea
-                    {structuredProps} {onStructuredSend} {onEscape} {appId}
-                    {history} {isMobile} {loadingMap} {activeTab}
-                    {isOnline} {animateComposerToDock} {send} {handleStop}
-                    {handleNewSpecialistSession} {recentSessionsLoading} {visibleRecentSessions} {recentSessions}
-                    {recentSessionInfiniteScroll} {handleRecentSessionsScroll} {openRecentSession} {recentSessionLabel}
-                    {recentSessionMeta}
-                    bind:composerStage bind:message />
-            </ConversationPanel>
+            <div class="chat-panel" class:hidden={activeIsApp || detachedApp} style={`--composer-reserve: ${composerDockHeight}px`}>
+                {#if isMobile && historyTruncated}
+                    <button
+                        class="mobile-history-expand"
+                        on:click={loadFullHistory}
+                        disabled={loadingFullHistory}
+                    >
+                        {loadingFullHistory ? "Loading full conversation…" : "Load full conversation history"}
+                    </button>
+                {/if}
+                <MessageList
+                    {history}
+                    {isMobile}
+                    agentName={activeAgent?.name ?? "Agent"}
+                    sessionId={activeTab}
+                    loading={loadingMap[activeTab] ?? false}
+                    bind:this={listRef}
+                    on:openCanvas={handleOpenCanvas}
+                    on:resolvePermission={handleResolvePermission}
+                    on:messageFeedback={handleMessageFeedback}
+                    on:retry={(e) => retryTimedOutTurn(e.detail.sessionId, e.detail.index)}
+                    on:useSuggestion={(e) => (message = e.detail)}
+                />
 
-            <AppSurface
-                {appTabs} {activeTab} {isMobile} {appLoadingMap}
-                {appReloadKeys} {iframeRefs} {applyThemeToDocument} {finishAppLoad} />
+                <ActivitySlot sessionId={activeTab} on:openSession={(e) => abrirChatPorDeepLink(e.detail)}>
+                </ActivitySlot>
+
+                {#if Object.hasOwn(specSessions, activeTab)}
+                    <div class="composer-stage spec-stage" class:initial={history.length === 0}>
+                        {#if history.length === 0}<h1 class="composer-title">What will we build today?</h1>{/if}
+                        {#key activeTab}
+                            <EngineerSpec
+                                sessionId={activeTab}
+                                initialRequest={specSessions[activeTab]}
+                                {isMobile}
+                                on:close={() => closeSpec(activeTab)}
+                            />
+                        {/key}
+                    </div>
+                {:else if structuredProps}
+                    <StructuredInput
+                        steps={structuredProps}
+                        on:send={onStructuredSend}
+                        on:escape={onEscape}
+                    />
+                {:else}
+                    <NotifyOptIn {appId} />
+                    <div bind:this={composerStage} class="composer-stage" class:initial={history.length === 0}>
+                        {#if history.length === 0}
+                            <h1 class="composer-title">What will we build today?</h1>
+                        {/if}
+                        {#if contextualActions.length}
+                            <div class="composer-activities">
+                                {#each contextualActions as entry (entry.id)}
+                                    <button type="button" aria-haspopup="dialog"
+                                        on:click={(event) => openFloating(entry, event.currentTarget.getBoundingClientRect())}>
+                                        {entry.label}
+                                    </button>
+                                {/each}
+                            </div>
+                        {/if}
+                        <InputBar
+                            bind:this={composerRef}
+                            bind:value={message}
+                            initial={history.length === 0}
+                            {isMobile}
+                            loading={loadingMap[activeTab] ?? false}
+                            sessionId={activeTab}
+                            disabled={!isOnline}
+                            on:entry-action={onInputBarAction}
+                            on:depart={animateComposerToDock}
+                            on:send={send}
+                            on:stop={(e) => handleStop(e?.detail)}
+                            on:newSpecialistSession={handleNewSpecialistSession}
+                        />
+                    </div>
+                    {#if !isMobile && history.length === 0 && (recentSessionsLoading || visibleRecentSessions.length)}
+                        <section class="recent-sessions" aria-label="Recent conversations">
+                            {#if visibleRecentSessions.length}
+                                <div
+                                    class="recent-session-list"
+                                    use:recentSessionInfiniteScroll
+                                    on:scroll={handleRecentSessionsScroll}
+                                >
+                                    {#each visibleRecentSessions as recent (recent.id)}
+                                        <button
+                                            type="button"
+                                            class="recent-session"
+                                            on:click={() => openRecentSession(recent.id)}
+                                            title={recentSessionLabel(recent)}
+                                        >
+                                            <span class="recent-session-title">{recentSessionLabel(recent)}</span>
+                                            <span class="recent-session-meta">{recentSessionMeta(recent)}</span>
+                                        </button>
+                                    {/each}
+                                    {#if visibleRecentSessions.length < recentSessions.length}
+                                        <div class="recent-sessions-sentinel" aria-hidden="true"></div>
+                                    {/if}
+                                </div>
+                            {:else}
+                                <span class="recent-sessions-loading">Loading recent conversations…</span>
+                            {/if}
+                        </section>
+                    {/if}
+                {/if}
+            </div>
+
+            {#if detachedApp && !activeIsApp}
+                <div class="app-loader" role="status">
+                    {#if detachedAppError}
+                        Não foi possível abrir o aplicativo.
+                    {:else}
+                        <SigmaLoader size={32} color="#fff" />
+                    {/if}
+                </div>
+            {/if}
+            {#each appTabs as tab (tab.id)}
+                <div class="iframe-panel" class:hidden={activeTab !== tab.id} class:with-refresh-rail={isMobile && activeTab === tab.id}>
+                    {#if appLoadingMap[tab.id]}
+                        <div class="app-loader">
+                            <SigmaLoader size={32} color="#fff" />
+                        </div>
+                    {/if}
+                    {#key appReloadKeys[tab.id] || 0}
+                        <iframe data-thinkiac-app
+                            bind:this={iframeRefs[tab.id]}
+                            src={tab.url}
+                            title={tab.name}
+                            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
+                            allowfullscreen
+                            on:load={() => {
+                                try {
+                                    applyThemeToDocument(iframeRefs[tab.id]?.contentDocument);
+                                } catch {
+                                    // URLs externas podem ser cross-origin e não são tematizáveis.
+                                }
+                                finishAppLoad(tab.id);
+                            }}
+                            on:error={() => finishAppLoad(tab.id)}
+                        ></iframe>
+                    {/key}
+                </div>
+            {/each}
         </div>
 
     </div>
 
-    <ShellOverlays
-        {canvasHtml} {appInfoTarget} {appInfoOpen} {closeAppInfo}
-        {appInfoIcon} {appInfoInitials} {appInfoDetails} {copyActiveSessionId}
-        {chatMenuMessage} {sessionId} {formatChatNumber} {chatInfoMessages}
-        {chatInfoUsage} {chatInfoTotalTokens} {formatChatCost} {bagLoading}
-        {bagError} {bagStatus} {bagStepLabel}
-        bind:canvasOpen bind:notificationCenterOpen bind:notificationCount bind:statusModal bind:chatInfoOpen bind:bagSheetOpen />
+    {#each floatingPanels as panel, index (panel.id)}
+        <FloatingAddon {panel} {theme} composer={composerStage} layer={80 + index}
+            visible={!activeIsApp && activeTab === panel.sid}
+            on:close={() => closeFloating(panel)} />
+    {/each}
+
+    {#each detachedWindows as panel, index (panel.id)}
+        <FloatingAddon {panel} {theme} visible={true} detached layer={100 + index}
+            on:close={() => (detachedWindows = detachedWindows.filter((item) => item.id !== panel.id))} />
+    {/each}
+
+    <Canvas
+        html={canvasHtml}
+        open={canvasOpen}
+        on:close={() => (canvasOpen = false)}
+    />
+
+    <NtfyInbox bind:centerOpen={notificationCenterOpen} showToggle on:count={(event) => (notificationCount = event.detail.count)} />
+
+    {#if statusModal}
+        <div class="status-modal-backdrop" role="presentation" on:click={() => (statusModal = null)}>
+            <section class="status-modal" role="dialog" aria-modal="true" aria-label={statusModal.label} on:click|stopPropagation>
+                <header>
+                    <h2>{statusModal.label}</h2>
+                    <button type="button" aria-label="Fechar {statusModal.label}" on:click={() => (statusModal = null)}>×</button>
+                </header>
+                <iframe data-thinkiac-app src={statusModal.url} title={statusModal.label} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"></iframe>
+            </section>
+        </div>
+    {/if}
+
+    {#if appInfoTarget}
+        <ModalSheet open={appInfoOpen} centered label="Package information" on:close={closeAppInfo}>
+                <div class="app-info-hero">
+                    <div class="app-info-icon" aria-hidden="true">
+                        {#if appInfoIcon?.kind === "svg"}
+                            <span class="app-info-icon-svg">{@html appInfoIcon.value}</span>
+                        {:else if appInfoIcon?.kind === "image"}
+                            <img src={appInfoIcon.value} alt="" />
+                        {:else}
+                            <span class="app-info-initials">{appInfoInitials}</span>
+                        {/if}
+                    </div>
+                    <div>
+                        <p class="app-info-eyebrow">Package information</p>
+                        <h2 id="app-info-title">{appInfoTarget.name || appInfoTarget.packageName || "Application"}</h2>
+                        {#if appInfoTarget.version}<p class="app-info-version">Version {appInfoTarget.version}</p>{/if}
+                    </div>
+                </div>
+                <div class="app-info-details" aria-label="Package details">
+                    {#each appInfoDetails as detail}
+                        <div class="app-info-row"><dt>{detail.label}</dt><dd>{detail.value}</dd></div>
+                    {/each}
+                </div>
+        </ModalSheet>
+    {/if}
+
+    <ModalSheet open={chatInfoOpen} centered label="Chat information" on:close={() => (chatInfoOpen = false)}>
+        <div class="app-info-hero">
+            <div class="app-info-icon chat-info-icon" aria-hidden="true">Σ</div>
+            <div><p class="app-info-eyebrow">Chat information</p><h2>Current conversation</h2></div>
+        </div>
+        <div class="app-info-details" aria-label="Chat details">
+            <div class="app-info-row"><dt>Identifier</dt><dd><button type="button" class="chat-info-identifier" on:click={copyActiveSessionId} title="Copy identifier">{chatMenuMessage || sessionId}</button></dd></div>
+            <div class="app-info-row"><dt>Context</dt><dd>{formatChatNumber(chatInfoMessages)} messages</dd></div>
+            <div class="app-info-row"><dt>Input tokens</dt><dd>{formatChatNumber(chatInfoUsage.prompt)}</dd></div>
+            <div class="app-info-row"><dt>Output tokens</dt><dd>{formatChatNumber(chatInfoUsage.completion)}</dd></div>
+            <div class="app-info-row"><dt>Total usage</dt><dd>{formatChatNumber(chatInfoTotalTokens)} tokens</dd></div>
+            <div class="app-info-row"><dt>Cost</dt><dd>{formatChatCost(chatInfoUsage.cost)}</dd></div>
+        </div>
+    </ModalSheet>
+
+    <ModalSheet open={bagSheetOpen} centered label="Session bag" on:close={() => (bagSheetOpen = false)}>
+        <div class="app-info-hero">
+            <div class="app-info-icon chat-info-icon" aria-hidden="true">□</div>
+            <div><p class="app-info-eyebrow">Session bag</p><h2>Plan and progress</h2></div>
+        </div>
+        {#if bagLoading}
+            <p class="bag-sheet-message">Loading plan…</p>
+        {:else if bagError}
+            <p class="bag-sheet-message bag-sheet-error">{bagError}</p>
+        {:else if !bagStatus}
+            <p class="bag-sheet-message">No plan has been created for this conversation.</p>
+        {:else}
+            <div class="bag-sheet-summary">
+                <p>{bagStatus.objective}</p>
+                <span>{bagStatus.status === "done" ? "Complete" : "In progress"} · {bagStatus.steps?.filter((step) => step.status === "done" || step.status === "skipped").length ?? 0}/{bagStatus.steps?.length ?? 0} steps</span>
+            </div>
+            {#if bagStatus.steps?.length}
+                <ol class="bag-sheet-steps" aria-label="Plan steps">
+                    {#each bagStatus.steps as step (step.seq)}
+                        <li class:done={step.status === "done" || step.status === "skipped"} class:failed={step.status === "failed"}>
+                            <span class="bag-step-state">{step.seq}</span>
+                            <span><strong>{step.description}</strong><small>{bagStepLabel(step.status)}{step.result ? ` · ${step.result}` : ""}</small></span>
+                        </li>
+                    {/each}
+                </ol>
+            {/if}
+        {/if}
+    </ModalSheet>
+
+    {#if evidenceSessionId}
+        <SessionEvidence sessionId={evidenceSessionId} on:close={() => (evidenceSessionId = null)} />
+    {/if}
+
+    <!-- Pai direto dos apps em abas: recebe os pedidos postMessage deles. -->
+    <Dialogs host={true} />
 
 </div>
 
 <style>
+    .shell :global([data-window-dragging]) { opacity: .42; }
     /* Sobre Canvas, drawers e qualquer app em modo tela cheia. */
     :global(.dlg-backdrop) { z-index: 2147483647; }
+    .status-modal-backdrop { position: fixed; inset: 0; z-index: 2147483645; display: grid; place-items: center; padding: 2rem; background: color-mix(in srgb, var(--tk-bg) calc(var(--tk-overlay-opacity, .74) * 100%), transparent); }
+    .status-modal { display: flex; width: min(100%, 58rem); height: min(78dvh, 46rem); flex-direction: column; overflow: hidden; border: var(--tk-border-width, 1px) var(--tk-border-style, solid) var(--tk-border); border-radius: var(--tk-radius-lg); background: var(--tk-surface); box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+    .status-modal header { display: flex; align-items: center; justify-content: space-between; min-height: 2.75rem; padding: 0 .75rem 0 1rem; border-bottom: 1px solid var(--tk-border); color: var(--tk-text); }
+    .status-modal h2 { margin: 0; font-size: .875rem; font-weight: 600; }.status-modal button { width: 2rem; height: 2rem; border: 0; border-radius: var(--tk-radius-md); background: transparent; color: var(--tk-text); font-size: 1.25rem; cursor: pointer; }.status-modal button:hover, .status-modal button:focus-visible { background: var(--tk-surface-2); outline: none; }.status-modal iframe { min-height: 0; flex: 1; border: 0; }
+    .app-info-backdrop { position: fixed; inset: 0; z-index: 2147483646; display: grid; place-items: center; padding: 1rem; background: color-mix(in srgb, var(--tk-bg) 78%, transparent); backdrop-filter: blur(14px); }
+    .app-info-modal { position: relative; width: min(100%, 23rem); max-height: calc(100dvh - 2rem); overflow: auto; border: 1px solid color-mix(in srgb, var(--tk-border) 72%, transparent); border-radius: 1.1rem; padding: 1.15rem; background: color-mix(in srgb, var(--tk-surface) 96%, transparent); color: var(--tk-text); box-shadow: 0 1.2rem 3.5rem color-mix(in srgb, var(--tk-bg) 65%, transparent); outline: none; }
+    .app-info-close { position: absolute; top: .55rem; right: .55rem; width: 1.8rem; height: 1.8rem; border: 0; border-radius: 999px; background: transparent; color: var(--tk-text-muted, var(--tk-text)); font: 400 1.15rem/1 system-ui; cursor: pointer; }
+    .app-info-hero { display: flex; align-items: center; gap: .85rem; padding-right: 1.75rem; }
+    .app-info-icon { display: grid; width: 3.8rem; height: 3.8rem; flex: 0 0 auto; place-items: center; overflow: hidden; border: 1px solid color-mix(in srgb, var(--tk-border) 60%, transparent); border-radius: .95rem; background: linear-gradient(145deg, var(--tk-surface-2), var(--tk-surface)); box-shadow: 0 .45rem 1rem color-mix(in srgb, var(--tk-bg) 32%, transparent); }
+    .app-info-icon img, .app-info-icon-svg, .app-info-icon-svg :global(svg) { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .app-info-initials { font-size: 1.25rem; font-weight: 720; letter-spacing: -.04em; color: var(--tk-text); }
+    .app-info-eyebrow { margin: 0 0 .18rem; color: var(--tk-text-muted, var(--tk-text)); font-size: .62rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .app-info-modal h2 { margin: 0; font-size: 1.15rem; letter-spacing: -.025em; }
+    .app-info-version { margin: .18rem 0 0; color: var(--tk-text-muted, var(--tk-text)); font-size: .74rem; }
+    .app-info-description { margin: .85rem 0 0; color: var(--tk-text-muted, var(--tk-text)); font-size: .82rem; line-height: 1.42; }
+    .app-info-details { display: grid; margin-top: .9rem; overflow: hidden; border: 1px solid color-mix(in srgb, var(--tk-border) 70%, transparent); border-radius: .7rem; background: color-mix(in srgb, var(--tk-surface-2) 58%, transparent); }
+    .app-info-row { display: grid; grid-template-columns: minmax(4.8rem, .72fr) minmax(0, 1.28fr); gap: .65rem; padding: .5rem .65rem; border-bottom: 1px solid color-mix(in srgb, var(--tk-border) 55%, transparent); }
+    .app-info-row:last-child { border-bottom: 0; }
+    .app-info-row dt { color: var(--tk-text-muted, var(--tk-text)); font-size: .69rem; font-weight: 600; }
+    .app-info-row dd { min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--tk-text); font-size: .69rem; text-align: right; }
+    .chat-info-icon { color: var(--tk-accent, var(--tk-text)); font-size: 1.25rem; }
+    .chat-info-identifier { max-width: 100%; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; text-align: right; text-decoration: underline; cursor: copy; overflow-wrap: anywhere; }
+    .bag-sheet-message { margin: 1rem 0 0; color: var(--tk-text-muted, var(--tk-text)); font-size: .82rem; line-height: 1.45; }
+    .bag-sheet-error { color: var(--tk-danger, #d14d4d); }
+    .bag-sheet-summary { display: grid; gap: .35rem; margin-top: .9rem; padding: .7rem; border: 1px solid color-mix(in srgb, var(--tk-border) 70%, transparent); border-radius: .7rem; background: color-mix(in srgb, var(--tk-surface-2) 58%, transparent); }
+    .bag-sheet-summary p { margin: 0; color: var(--tk-text); font-size: .84rem; font-weight: 600; line-height: 1.4; }
+    .bag-sheet-summary span, .bag-sheet-steps small { color: var(--tk-text-muted, var(--tk-text)); font-size: .7rem; }
+    .bag-sheet-steps { display: grid; gap: .5rem; margin: .8rem 0 0; padding: 0; list-style: none; }
+    .bag-sheet-steps li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: .55rem; align-items: start; padding: .5rem; border: 1px solid color-mix(in srgb, var(--tk-border) 58%, transparent); border-radius: .65rem; }
+    .bag-sheet-steps li.done { opacity: .7; }.bag-sheet-steps li.failed { border-color: color-mix(in srgb, var(--tk-danger, #d14d4d) 60%, var(--tk-border)); }
+    .bag-step-state { display: grid; width: 1.5rem; height: 1.5rem; place-items: center; border-radius: 999px; background: var(--tk-surface-2); color: var(--tk-text-muted, var(--tk-text)); font-size: .68rem; font-weight: 700; }
+    .bag-sheet-steps strong, .bag-sheet-steps small { display: block; }.bag-sheet-steps strong { color: var(--tk-text); font-size: .76rem; line-height: 1.35; }.bag-sheet-steps small { margin-top: .12rem; line-height: 1.35; }
     .widget-panel-toggle {
         position: fixed;
         bottom: 1.25rem;
@@ -840,6 +3775,93 @@
         border-color: var(--border-strong);
     }
 
+    /* ── Top bar mobile ── */
+    .mobile-topbar-dock {
+        --mobile-topbar-height: calc(56px + var(--safe-top, env(safe-area-inset-top)));
+        position: relative;
+        z-index: 10;
+        flex: 0 0 auto;
+        height: var(--mobile-topbar-height);
+        transition: height 280ms cubic-bezier(0.22, 0.75, 0.18, 1);
+    }
+    .mobile-topbar-dock::after {
+        content: "";
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 0;
+        height: 18px;
+        background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--bg) 28%, transparent));
+        pointer-events: none;
+        transition: opacity 180ms ease;
+    }
+    .mobile-topbar-dock.collapsed {
+        /* Em fullscreen, o controle não reserva uma faixa do cabeçalho: ele
+           flutua sobre o conteúdo, como as setas das laterais. */
+        height: 0;
+    }
+    .mobile-topbar-dock.collapsed::after {
+        opacity: 0;
+    }
+    .mobile-topbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: calc(56px + var(--safe-top, env(safe-area-inset-top)));
+        padding: var(--safe-top, env(safe-area-inset-top)) 10px 0;
+        position: absolute;
+        inset: 0 0 auto;
+        z-index: 1;
+        border: 0;
+        border-bottom: 1px solid color-mix(in srgb, var(--border) 52%, transparent);
+        background: transparent;
+        opacity: 1;
+        transform: translateY(0);
+        transition: transform 280ms cubic-bezier(0.22, 0.75, 0.18, 1), opacity 180ms ease;
+    }
+    .mobile-topbar.collapsed {
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(calc(-1 * var(--mobile-topbar-height)));
+    }
+    .mobile-fullscreen-center {
+        position: absolute;
+        z-index: 2;
+        top: 0;
+        left: 50%;
+        display: flex;
+        height: 38px;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        transform: translateX(-50%);
+    }
+    .mobile-topbar-toggle {
+        display: flex;
+        width: 38px;
+        height: 38px;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background-color: transparent;
+        box-shadow: none;
+        color: var(--txt-2);
+        opacity: 0.52;
+        cursor: pointer;
+        transition: color 150ms ease, opacity 150ms ease;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .mobile-topbar-toggle:active {
+        color: var(--txt);
+        opacity: 0.9;
+    }
+    .mobile-topbar-toggle:focus-visible {
+        outline: 2px solid var(--border-strong);
+        outline-offset: 2px;
+    }
     /* Em tela cheia o cabeçalho deixa de ocupar espaço, mas os dois destinos
        de navegação continuam acessíveis no centro das bordas. A área de toque
        conserva o tamanho de uma aba mobile, embora a seta fique sem superfície
@@ -847,8 +3869,7 @@
     .mobile-fullscreen-sidebar-controls {
         position: fixed;
         inset: 0;
-        /* Keep the buttons above the swipe edges at z-index 31. */
-        z-index: 32;
+        z-index: 25;
         pointer-events: none;
     }
     .mobile-fullscreen-sidebar-toggle {
@@ -866,7 +3887,6 @@
         cursor: pointer;
         opacity: .42;
         pointer-events: auto;
-        touch-action: pan-y;
         transform: translateY(-50%);
         transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1), color 180ms ease, opacity 180ms ease;
         -webkit-tap-highlight-color: transparent;
@@ -900,6 +3920,136 @@
         outline-offset: 2px;
         opacity: 1;
     }
+    .mtb-btn {
+        width: 40px;
+        height: 40px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 12px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--txt-2);
+        cursor: pointer;
+        flex-shrink: 0;
+        -webkit-tap-highlight-color: transparent;
+        transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .mtb-btn:active {
+        background: var(--w06);
+        color: var(--txt);
+        border-color: var(--border);
+        transform: scale(0.93);
+    }
+    .mtb-title {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 0 6px;
+        background: transparent;
+        border: none;
+        color: var(--txt);
+        font-family: var(--font-body);
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .mtb-title-text {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .mtb-app-title {
+        flex: 1;
+        min-width: 0;
+        padding: 0 6px;
+        border: 0;
+        background: transparent;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--txt);
+        font: 600 15px var(--font-body);
+        letter-spacing: 0.01em;
+        text-align: center;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .mtb-title:focus-visible,
+    .mtb-app-title:focus-visible {
+        outline: 2px solid var(--border-strong);
+        outline-offset: 2px;
+        border-radius: 4px;
+    }
+    .mtb-app-menu { position: relative; flex-shrink: 0; }
+    .mtb-btn.active { background: var(--w06); color: var(--txt); border-color: var(--border); }
+    .mtb-btn.refreshing { cursor: wait; }
+    .mtb-btn.refreshing svg { animation: mtb-refresh-spin .7s linear infinite; }
+    .mtb-btn:disabled { cursor: not-allowed; opacity: .48; }
+    @keyframes mtb-refresh-spin { to { transform: rotate(360deg); } }
+    .mtb-app-dropdown {
+        position: absolute;
+        top: calc(100% + 5px);
+        right: 0;
+        min-width: 158px;
+        padding: 4px;
+        border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--bg) 94%, transparent);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18);
+        backdrop-filter: blur(20px) saturate(1.15);
+        animation: mtb-menu-in 160ms cubic-bezier(.22,.75,.18,1);
+    }
+    .mtb-menu-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+    .mtb-header-action { min-height: 42px; text-align: left; }
+    .mtb-header-action + .mtb-header-action { border-top: 1px solid color-mix(in srgb, var(--border) 52%, transparent); }
+    .mtb-header-action > span { display: grid; gap: 2px; }
+    .mtb-app-dropdown .mtb-menu-actions button {
+        display: grid;
+        width: 30px;
+        height: 30px;
+        min-height: 30px;
+        place-items: center;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        color: var(--txt-2);
+    }
+    .mtb-app-dropdown .mtb-menu-actions button:hover, .mtb-app-dropdown .mtb-menu-actions button:focus-visible { border-color: color-mix(in srgb, var(--border) 72%, transparent); background: var(--w06); color: var(--txt); outline: none; }
+    .mtb-menu-actions button svg { width: 15px; height: 15px; }
+    .mtb-app-dropdown > button {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-height: 36px;
+        margin-top: 3px;
+        padding: 6px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--txt);
+        font: 500 12px var(--font-body);
+        text-align: left;
+        transition: background 140ms ease, transform 140ms ease;
+    }
+    .mtb-app-dropdown > button:hover, .mtb-app-dropdown > button:focus-visible { background: var(--w06); outline: none; }
+    .mtb-app-dropdown > button:active { background: var(--w06); transform: scale(.985); }
+    .mtb-app-dropdown button:disabled { cursor: wait; opacity: .62; }
+    .mtb-menu-icon { display: grid; width: 32px; height: 32px; flex: 0 0 auto; place-items: center; border: 1px solid color-mix(in srgb, var(--border) 65%, transparent); border-radius: 9px; background: var(--w03); color: var(--txt-2); }
+    .mtb-app-dropdown button > span:last-child { display: grid; gap: 2px; }
+    .mtb-app-dropdown strong { font: 600 13px var(--font-body); }
+    .mtb-app-dropdown small { color: var(--txt-3); font: 400 10px var(--font-body); }
+    .mtb-session-id small { max-width: 148px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, ui-monospace, monospace); }
+    .mtb-app-dropdown svg { flex: 0 0 auto; }
+    .mtb-app-dropdown svg.refreshing { animation: mtb-refresh-spin .7s linear infinite; }
+    @keyframes mtb-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
     @media (max-width: 767px) {
         .widget-panel-toggle {
             display: none;
@@ -1473,4 +4623,274 @@
         position: relative;
         overflow: hidden;
     }
+    .chat-panel {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        transition: opacity 0.15s;
+    }
+    .mobile-history-expand {
+        position: relative;
+        z-index: 2;
+        flex: 0 0 auto;
+        align-self: center;
+        margin: 8px 12px 0;
+        padding: 7px 12px;
+        border: 1px solid var(--rail-border);
+        border-radius: 999px;
+        background: var(--rail-bg);
+        color: var(--rail-txt-2);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+    }
+    .mobile-history-expand:disabled {
+        cursor: wait;
+        opacity: 0.65;
+    }
+    .spec-stage { max-height: 65dvh; overflow-y: auto; }
+    .composer-stage {
+        position: absolute;
+        z-index: 4;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        transform-origin: center bottom;
+    }
+    .composer-stage.initial {
+        top: 50%;
+        bottom: auto;
+        transform: translateY(-50%);
+        transform-origin: center center;
+    }
+    .composer-activities {
+        display: flex;
+        justify-content: flex-end;
+        box-sizing: border-box;
+        max-width: 768px;
+        margin-inline: auto;
+        padding-inline: 16px;
+    }
+    .initial .composer-activities { max-width: 845px; }
+    .composer-activities button {
+        padding: .4rem .65rem;
+        border: 1px solid var(--tk-border-hi);
+        border-radius: var(--tk-radius-md);
+        background: var(--tk-surface);
+        color: var(--tk-text);
+        font: inherit;
+        font-size: .8rem;
+        cursor: pointer;
+    }
+    .composer-activities button:hover { background: var(--tk-surface-2); }
+    @media (max-width: 640px) {
+        .composer-activities { padding-inline: 10px; }
+    }
+    .composer-title {
+        margin: 0 0 1rem;
+        color: var(--txt, #f5f5f5);
+        font-size: clamp(1.5rem, 2.6vw, 2rem);
+        font-weight: 650;
+        letter-spacing: -.035em;
+        line-height: 1.15;
+        text-align: center;
+    }
+    .recent-sessions {
+        position: absolute;
+        z-index: 3;
+        right: 0;
+        bottom: max(1.5rem, env(safe-area-inset-bottom));
+        left: 0;
+        display: flex;
+        width: min(100% - 2rem, 38rem);
+        min-height: 2rem;
+        box-sizing: border-box;
+        align-items: stretch;
+        margin: 0 auto;
+    }
+    .recent-session-list {
+        display: grid;
+        width: 100%;
+        max-height: 8.25rem;
+        gap: .2rem;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: none;
+    }
+    .recent-session-list::-webkit-scrollbar { display: none; }
+    .recent-session {
+        display: grid;
+        min-width: 0;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: .75rem;
+        border: 0;
+        border-radius: .5rem;
+        background: transparent;
+        padding: .3rem .45rem;
+        color: var(--tk-muted, #888);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        opacity: .72;
+        transition: background 160ms ease, color 160ms ease, opacity 160ms ease;
+    }
+    .recent-session:hover,
+    .recent-session:focus-visible {
+        background: color-mix(in srgb, var(--tk-surface, #181818) 76%, transparent);
+        color: var(--tk-text, #f5f5f5);
+        opacity: 1;
+        outline: none;
+    }
+    .recent-session:focus-visible { box-shadow: 0 0 0 1px var(--tk-border-hi, rgba(255,255,255,.2)); }
+    .recent-session-title {
+        overflow: hidden;
+        font-size: .76rem;
+        font-weight: 500;
+        letter-spacing: -.01em;
+        line-height: 1.35;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .recent-session-meta {
+        color: var(--tk-muted-2, #666);
+        font: 400 .65rem var(--tk-mono, monospace);
+        line-height: 1.55;
+        white-space: nowrap;
+    }
+    .recent-sessions-sentinel { height: 1px; }
+    .recent-sessions-loading {
+        margin: auto;
+        color: var(--tk-muted-2, #666);
+        font: 400 .67rem var(--tk-mono, monospace);
+    }
+    .chat-panel :global(.ml-root) { padding-bottom: var(--composer-reserve, 122px); }
+    @media (max-width: 560px) {
+        .composer-stage.initial { top: 46%; }
+    }
+    .chat-panel.hidden {
+        opacity: 0;
+        pointer-events: none;
+    }
+    .iframe-panel {
+        position: absolute;
+        inset: 0;
+        transform: translateY(0);
+        transition: opacity 0.18s ease, transform 0.22s ease-out;
+    }
+    .iframe-panel.hidden {
+        opacity: 0;
+        transform: translateY(-10px);
+        pointer-events: none;
+    }
+    .iframe-panel iframe {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: none;
+        /* Transparente (era #fff): apps temáticos pintam o próprio fundo full-bleed;
+           branco fixo causava flash branco no load e gutters brancos em views
+           centralizadas. */
+        background: transparent;
+    }
+    .app-loader {
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg);
+        /* O app continua recebendo interação enquanto o iframe termina de
+           iniciar. Alguns WebViews não emitem `load` para navegação em aba
+           oculta; o indicador jamais pode segurar a superfície por isso. */
+        pointer-events: none;
+    }
+    :global(html[data-thinkiac-theme]) .shell[data-theme] {
+        --bg: var(--tk-bg);
+        --surface: var(--tk-surface);
+        --surface-2: var(--tk-surface-2);
+        --bg-elevated: var(--tk-surface);
+        --border: var(--tk-border);
+        --border-hi: var(--tk-border-hi);
+        --border-strong: var(--tk-border-hi);
+        --txt: var(--tk-text);
+        --txt-2: var(--tk-muted);
+        --txt-3: var(--tk-muted-2);
+        --accent: var(--tk-accent);
+        --accent-2: var(--tk-accent);
+        --bot-bg: var(--tk-bg);
+        --rail-bg: var(--tk-bg);
+        --rail-surface: var(--tk-surface);
+        --rail-border: var(--tk-border);
+        --rail-border-hi: var(--tk-border-hi);
+        --rail-txt: var(--tk-text);
+        --rail-txt-2: var(--tk-muted);
+        --rail-txt-3: var(--tk-muted-2);
+        --r-md: var(--tk-radius-md);
+        --r-lg: var(--tk-radius-lg);
+        --r-sm: var(--tk-radius-sm, 4px);
+        --shell-space: var(--tk-space, 8px);
+        --shell-icon-size: var(--tk-icon-size, 18px);
+        --shell-icon-stroke: var(--tk-icon-stroke, 2);
+        --shell-motion-duration: var(--tk-motion-duration, 220ms);
+        --shell-motion-easing: var(--tk-motion-easing, ease-out);
+        --shell-link: var(--tk-link, var(--tk-accent));
+        --shell-success: var(--tk-success, #176138);
+        --shell-warning: var(--tk-warning, #704500);
+        --shell-error: var(--tk-error, #9b202d);
+        --shell-info: var(--tk-info, var(--tk-accent));
+        --shadow-soft: 0 4px 14px -6px rgb(0 0 0 / var(--tk-shadow-opacity, .08)), 0 12px 28px -16px rgb(0 0 0 / var(--tk-shadow-opacity, .08));
+        --shadow-soft-hover: 0 8px 20px -8px rgb(0 0 0 / var(--tk-shadow-opacity, .12)), 0 18px 36px -18px rgb(0 0 0 / var(--tk-shadow-opacity, .12));
+        --font-head: var(--tk-font);
+        --font-body: var(--tk-font);
+        --font-mono: var(--tk-mono);
+        --bs-border-width: var(--tk-border-width, 1px);
+        --bs-border-style: var(--tk-border-style, solid);
+        font-size: var(--tk-font-size, 15px);
+        font-weight: var(--tk-font-weight, 400);
+        line-height: var(--tk-line-height, normal);
+        scroll-padding: var(--shell-space);
+    }
+
+    /* O Tema v2 não é só uma paleta. Estes adaptadores dão efeito aos tokens
+       semânticos nos conteúdos existentes e aos componentes que chegam por
+       slots, sem exigir que cada pacote conheça a implementação do Shell. */
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global(a:not(.unstyled-link)) {
+        color: var(--shell-link);
+    }
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global(:focus-visible) {
+        outline: max(2px, var(--tk-border-width, 1px)) var(--tk-border-style, solid) var(--tk-focus, var(--tk-accent));
+        outline-offset: var(--r-sm);
+    }
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global(::selection) {
+        background: var(--tk-selection, var(--tk-accent));
+        color: var(--tk-on-accent, var(--tk-text));
+    }
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global(.text-success),
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global([data-tone="success"]) { color: var(--shell-success); }
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global(.text-warning),
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global([data-tone="warning"]) { color: var(--shell-warning); }
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global(.text-danger),
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global([data-tone="error"]) { color: var(--shell-error); }
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global(.text-info),
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global([data-tone="info"]) { color: var(--shell-info); }
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global(button > svg),
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global(.mtb-menu-icon svg),
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global([data-theme-icon] svg) {
+        width: var(--shell-icon-size);
+        height: var(--shell-icon-size);
+    }
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global(button > svg [stroke]),
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global(.mtb-menu-icon svg [stroke]),
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global([data-theme-icon] svg [stroke]) {
+        stroke-width: var(--shell-icon-stroke);
+    }
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global(button),
+    :global(html[data-thinkiac-theme]) .shell[data-theme] :global(.theme-motion) {
+        transition-duration: var(--shell-motion-duration);
+        transition-timing-function: var(--shell-motion-easing);
+    }
+
 </style>

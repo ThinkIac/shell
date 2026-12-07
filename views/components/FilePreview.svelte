@@ -21,12 +21,12 @@
             const result = await response.json();
             if (currentRequest !== requestId) return;
             if (!response.ok || result.error) {
-                error = result.error || 'Could not open the file';
+                error = result.error || 'Não foi possível abrir o arquivo';
                 return;
             }
             file = result;
         } catch {
-            if (currentRequest === requestId) error = 'Network failure while opening the file';
+            if (currentRequest === requestId) error = 'Falha de rede ao abrir o arquivo';
         } finally {
             if (currentRequest === requestId) loading = false;
         }
@@ -56,22 +56,22 @@
             class="file-preview-modal"
             role="dialog"
             aria-modal="true"
-            aria-label="File preview"
+            aria-label="Preview de arquivo"
             on:click|stopPropagation
         >
             <header class="file-preview-head">
                 <div class="file-preview-title">
-                    <span>{file?.name || path.split('/').pop() || 'File'}</span>
+                    <span>{file?.name || path.split('/').pop() || 'Arquivo'}</span>
                     {#if file}<small>{file.path}</small>{/if}
                 </div>
-                <button class="file-preview-close" type="button" on:click={close} aria-label="Close preview">
+                <button class="file-preview-close" type="button" on:click={close} aria-label="Fechar preview">
                     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9m0-9l-9 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
                 </button>
             </header>
 
             <div class="file-preview-body">
                 {#if loading}
-                    <p class="file-preview-state">Opening file…</p>
+                    <p class="file-preview-state">Abrindo arquivo…</p>
                 {:else if error}
                     <p class="file-preview-state error">{error}</p>
                 {:else if file}

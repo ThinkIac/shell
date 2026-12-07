@@ -80,7 +80,7 @@
       const src = m[0];
       // Try to extract <title>
       const titleMatch = src.match(/<title[^>]*>(.*?)<\/title>/i);
-      const title = titleMatch ? titleMatch[1].trim() : `Page ${i + 1}`;
+      const title = titleMatch ? titleMatch[1].trim() : `Página ${i + 1}`;
       return { title, html: '<!DOCTYPE html>\n' + src };
     });
   }
@@ -220,7 +220,7 @@ document.addEventListener('click', function(e) {
   }
 
   // ── History helpers ──────────────────────────────────────────────────────────
-  function pushHistory(value, label = 'Change') {
+  function pushHistory(value, label = 'Alteração') {
     if (isNavHistory) return;
     if (history[historyIndex]?.html === value) return;
     if (historyIndex < history.length - 1) {
@@ -314,14 +314,14 @@ document.addEventListener('click', function(e) {
 
   function labelFromIframe(raw) {
     const map = {
-      'text-edit':    'Text edit',
-      'css-edit':     'CSS edit',
+      'text-edit':    'Edição de texto',
+      'css-edit':     'Edição CSS',
       'delete':       'Elemento deletado',
       'link-edit':    'Link editado',
       'attr-edit':    'Atributo editado',
-      'html-replace': 'HTML replaced',
+      'html-replace': 'HTML substituído',
     };
-    return map[raw] ?? 'Change';
+    return map[raw] ?? 'Alteração';
   }
 
   // ── CSS Panel events ─────────────────────────────────────────────────────────
@@ -379,16 +379,16 @@ document.addEventListener('click', function(e) {
   }
 
   const canvasVideoProtocol = {
-    name: 'Video created from Canvas',
-    purpose: 'Transform a short instruction into coherent, reviewable visual scenes.',
+    name: 'Vídeo originado no Canvas',
+    purpose: 'Transformar uma instrução curta em cenas visuais coerentes e revisáveis.',
     rules: [
-      'Each scene must visually represent the user instruction.',
-      'The sequence must have a beginning, middle, and ending.',
-      'Rendering starts only after explicit approval.'
+      'Cada cena deve representar visualmente a instrução do usuário.',
+      'A sequência deve ter começo, desenvolvimento e encerramento.',
+      'A renderização só começa após aprovação explícita.'
     ],
     stages: [
       { name: 'Abertura', goal: 'Apresentar o assunto', actions: ['Estabelecer personagem, objeto ou ambiente'], checks: ['O assunto fica claro nos primeiros segundos'] },
-      { name: 'Action', goal: 'Show the main change', actions: ['Animate a concrete action'], checks: ['The action can be understood without text'] },
+      { name: 'Ação', goal: 'Mostrar a mudança principal', actions: ['Animar uma ação concreta'], checks: ['A ação pode ser entendida sem texto'] },
       { name: 'Fechamento', goal: 'Concluir a ideia', actions: ['Mostrar o resultado final'], checks: ['A cena final conclui a narrativa'] }
     ]
   };
@@ -398,7 +398,7 @@ document.addEventListener('click', function(e) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Could not complete the video operation.');
+    if (!response.ok) throw new Error(data.error || 'Não foi possível concluir a operação de vídeo.');
     return data;
   }
 
@@ -409,11 +409,11 @@ document.addEventListener('click', function(e) {
     try {
       const result = await videoPost('prepare', {
         request: videoPromptText.trim(),
-        intent: 'Create video from Canvas',
+        intent: 'Criar vídeo a partir do Canvas',
         interactive: videoWithProtocol,
         protocols: videoWithProtocol ? [canvasVideoProtocol] : []
       });
-      if (result.status !== 'ready_for_review') throw new Error('The script needs more detail before review. Try describing the action, setting, and style.');
+      if (result.status !== 'ready_for_review') throw new Error('O roteiro precisa de mais detalhes antes da revisão. Tente descrever a ação, o ambiente e o estilo.');
       videoProject = result.project;
     } catch (error) { videoError = error.message; }
     finally { isVideoProcessing = false; }
@@ -481,8 +481,8 @@ document.addEventListener('click', function(e) {
       });
       const data = await res.json();
       if (data.success) publishUrl = data.url;
-      else publishError = data.error || 'Unknown error.';
-    } catch { publishError = 'Could not connect to the server.'; }
+      else publishError = data.error || 'Erro desconhecido.';
+    } catch { publishError = 'Não foi possível conectar ao servidor.'; }
     finally   { isPublishing = false; }
   }
 
@@ -690,27 +690,27 @@ document.addEventListener('click', function(e) {
   toolbar.id = '_ee_toolbar';
   toolbar.contentEditable = false;
   toolbar.innerHTML = \`
-    <button class="_ai" title="Edit with AI">
+    <button class="_ai" title="Editar com IA">
       <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
         <path d="M2 14L7.5 8.5M7.5 8.5L10 6C10.8 5.2 12 4 13 3M7.5 8.5L9.5 10.5" stroke-linecap="round" stroke-linejoin="round"/>
         <circle cx="13" cy="3" r="1.5" fill="currentColor" stroke="none"/>
       </svg>AI
     </button>
     <div class="sep"></div>
-    <button class="_css" title="Edit CSS">
+    <button class="_css" title="Editar CSS">
       <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <path d="M2 4h12M4 8h8M6 12h4" stroke-linecap="round"/>
       </svg>CSS
     </button>
     <div class="sep"></div>
-    <button class="_link" title="Edit link" style="display:none">
+    <button class="_link" title="Editar link" style="display:none">
       <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <path d="M7 9a3.5 3.5 0 0 0 5 0l2-2a3.536 3.536 0 0 0-5-5L8 3" stroke-linecap="round"/>
         <path d="M9 7a3.5 3.5 0 0 0-5 0L2 9a3.536 3.536 0 0 0 5 5L8 13" stroke-linecap="round"/>
       </svg>Link
     </button>
     <div class="sep _link-sep" style="display:none"></div>
-    <button class="_del" title="Delete">
+    <button class="_del" title="Excluir">
       <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
         <path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/>
       </svg>
@@ -723,8 +723,8 @@ document.addEventListener('click', function(e) {
   linkPop.contentEditable = false;
   linkPop.innerHTML = \`
     <label>URL / Link</label>
-    <input type="text" id="_ee_linkinput" placeholder="https://... or #anchor" />
-    <div class="row"><button class="confirm">Apply</button><button class="cancel">Cancel</button></div>
+    <input type="text" id="_ee_linkinput" placeholder="https://... ou #ancora" />
+    <div class="row"><button class="confirm">Aplicar</button><button class="cancel">Cancelar</button></div>
   \`;
   document.body.appendChild(linkPop);
 
@@ -1040,7 +1040,7 @@ document.addEventListener('click', function(e) {
               <div class="relative w-7 h-4 rounded-full transition-colors {editableMode ? 'bg-emerald-500' : 'bg-zinc-700'}">
                 <div class="absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-transform duration-200 {editableMode ? 'translate-x-3.5' : 'translate-x-0.5'}"></div>
               </div>
-              <span class="hidden sm:inline">{editableMode ? 'Editable' : 'Edit'}</span>
+              <span class="hidden sm:inline">{editableMode ? 'Editável' : 'Editar'}</span>
             </button>
           {/if}
         </div>
@@ -1071,7 +1071,7 @@ document.addEventListener('click', function(e) {
                 ? 'bg-indigo-500/20 border-indigo-500/30 text-indigo-400'
                 : 'bg-zinc-900 border-white/[0.07] text-zinc-400 hover:bg-zinc-800 hover:text-white'}"
             on:click={() => { showAiPrompt = !showAiPrompt; aiContextData = null; }}
-            title="Edit with AI"
+            title="Modificar com IA"
           >
             <svg viewBox="0 0 16 16" fill="none" width="12" height="12"><path d="M2 14L7.5 8.5M7.5 8.5L10.5 5.5C11.3 4.7 12.5 3.5 13 3M7.5 8.5L9.5 10.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="3" r="1.6" fill="currentColor"/></svg>
           </button>
@@ -1081,17 +1081,17 @@ document.addEventListener('click', function(e) {
             class="flex h-7 items-center gap-1 rounded-xl border px-2 shadow-lg transition-all cursor-pointer active:scale-95 text-[11px] font-medium
               {showVideoPrompt ? 'bg-violet-500/20 border-violet-500/30 text-violet-300' : 'bg-zinc-900 border-white/[0.07] text-zinc-400 hover:bg-zinc-800 hover:text-white'}"
             on:click={() => { showVideoPrompt = !showVideoPrompt; videoError = ''; }}
-            title="Create video with AI"
+            title="Criar vídeo com IA"
           >
             <svg viewBox="0 0 16 16" fill="none" width="12" height="12"><rect x="2" y="3.5" width="8.5" height="9" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 6.5l3-1.7v6.4l-3-1.7" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M5.5 6.4v3.2l2.5-1.6-2.5-1.6z" fill="currentColor" stroke="none"/></svg>
-            <span class="hidden sm:inline">Video</span>
+            <span class="hidden sm:inline">Vídeo</span>
           </button>
 
           <!-- Copy -->
           <button
             class="flex h-7 w-7 items-center justify-center rounded-xl border border-white/[0.07] bg-zinc-900 text-zinc-400 shadow-lg transition-all hover:bg-zinc-800 hover:text-white cursor-pointer active:scale-95"
             on:click={copy}
-            title="Copy HTML"
+            title="Copiar HTML"
           >
             {#if copied}
               <svg viewBox="0 0 16 16" fill="none" width="12" height="12"><path d="M3 8l3.5 3.5L13 5" stroke="#4ade80" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1104,7 +1104,7 @@ document.addEventListener('click', function(e) {
           <button
             class="flex h-7 w-7 items-center justify-center rounded-xl border border-white/[0.07] bg-zinc-900 text-zinc-400 shadow-lg transition-all hover:bg-red-500/15 hover:text-red-400 hover:border-red-500/25 cursor-pointer active:scale-95"
             on:click={close}
-            title="Close (Esc)"
+            title="Fechar (Esc)"
           >
             <svg viewBox="0 0 16 16" fill="none" width="12" height="12"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           </button>
@@ -1114,7 +1114,7 @@ document.addEventListener('click', function(e) {
       <!-- ── Multi-page tabs ── -->
       {#if isMultiPage && pages.length > 1}
         <div class="flex-shrink-0 flex items-center gap-1 px-3 py-1.5 border-b border-white/[0.05] bg-zinc-950/80 overflow-x-auto scrollbar-none">
-          <span class="text-[9px] font-semibold text-zinc-600 uppercase tracking-wider mr-1 flex-shrink-0">Pages</span>
+          <span class="text-[9px] font-semibold text-zinc-600 uppercase tracking-wider mr-1 flex-shrink-0">Páginas</span>
           {#each pages as page, i}
             <button
               on:click={() => switchPage(i)}
@@ -1133,7 +1133,7 @@ document.addEventListener('click', function(e) {
               try { await navigator.clipboard.writeText(buildUnifiedSPA(pages)); copied = true; setTimeout(() => copied = false, 1800); } catch {}
             }}
             class="flex-shrink-0 flex items-center gap-1 h-6 px-2 rounded-lg text-[10px] font-medium text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.05] transition-all ml-auto"
-            title="Copy as unified SPA"
+            title="Copiar como SPA unificado"
           >
             <svg viewBox="0 0 16 16" fill="none" width="10" height="10"><rect x="5" y="5" width="8" height="9" rx="1.4" stroke="currentColor" stroke-width="1.2"/><path d="M5 4V3a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v1" stroke="currentColor" stroke-width="1.2"/></svg>
             SPA
@@ -1157,11 +1157,11 @@ document.addEventListener('click', function(e) {
                       <svg viewBox="0 0 16 16" fill="none" width="11" height="11"><path d="M2 14L7.5 8.5M7.5 8.5L10.5 5.5C11.3 4.7 12.5 3.5 13 3M7.5 8.5L9.5 10.5" stroke="#a5b4fc" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="3" r="1.5" fill="#a5b4fc"/></svg>
                     </div>
                     <div>
-                      <p class="text-[11px] font-semibold text-white leading-none">Edit with AI</p>
+                      <p class="text-[11px] font-semibold text-white leading-none">Modificar com IA</p>
                       {#if aiContextData}
                         <p class="text-[10px] text-indigo-400 mt-0.5 font-mono">Elemento: &lt;{selectedElement?.tag ?? '?'}&gt;</p>
                       {:else}
-                        <p class="text-[10px] text-zinc-500 mt-0.5">Describe the change</p>
+                        <p class="text-[10px] text-zinc-500 mt-0.5">Descreva a alteração</p>
                       {/if}
                     </div>
                   </div>
@@ -1182,7 +1182,7 @@ document.addEventListener('click', function(e) {
                 <div class="p-4 flex flex-col gap-3">
                   <textarea
                     rows="3"
-                    placeholder="E.g.: change the color to blue, increase the padding..."
+                    placeholder="Ex: mude a cor para azul, aumente o padding..."
                     bind:value={aiPromptText}
                     disabled={isAiProcessing}
                     class="w-full bg-zinc-950/60 border border-white/[0.07] rounded-xl px-3.5 py-2.5 text-xs text-zinc-200 outline-none placeholder-zinc-600 font-mono resize-none focus:border-indigo-500/40 transition-colors leading-relaxed"
@@ -1213,16 +1213,16 @@ document.addEventListener('click', function(e) {
               <div class="rounded-none sm:rounded-2xl border-0 sm:border border-violet-400/20 bg-zinc-900 sm:bg-zinc-900/97 shadow-2xl shadow-black/70 overflow-hidden">
                 <div class="flex items-center justify-between px-4 py-3 border-b border-white/[0.06]">
                   <div>
-                    <p class="text-[11px] font-semibold text-white">Create video with AI</p>
-                    <p class="text-[10px] text-zinc-500 mt-0.5">The script is prepared before rendering.</p>
+                    <p class="text-[11px] font-semibold text-white">Criar vídeo com IA</p>
+                    <p class="text-[10px] text-zinc-500 mt-0.5">O roteiro é preparado antes da renderização.</p>
                   </div>
-                  <button class="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.05]" on:click={closeVideoPrompt} aria-label="Close video creator">×</button>
+                  <button class="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.05]" on:click={closeVideoPrompt} aria-label="Fechar criador de vídeo">×</button>
                 </div>
 
                 <div class="p-4 flex flex-col gap-3">
                   {#if !videoProject}
                     <textarea rows="4" bind:value={videoPromptText} disabled={isVideoProcessing}
-                      placeholder="E.g.: a cup of coffee appears on a table at dawn; steam rises as the camera slowly moves in."
+                      placeholder="Ex.: uma xícara de café aparece em uma mesa ao amanhecer; vapor sobe e a câmera se aproxima lentamente."
                       class="w-full bg-zinc-950/60 border border-white/[0.07] rounded-xl px-3.5 py-2.5 text-xs text-zinc-200 outline-none placeholder-zinc-600 font-mono resize-none focus:border-violet-500/40 transition-colors leading-relaxed" style="font-size:16px;"></textarea>
                     <label class="flex items-center gap-2 text-[11px] text-zinc-400 cursor-pointer select-none">
                       <input type="checkbox" bind:checked={videoWithProtocol} class="accent-violet-500" />
@@ -1230,27 +1230,27 @@ document.addEventListener('click', function(e) {
                     </label>
                     <button on:click={prepareCanvasVideo} disabled={isVideoProcessing || !videoPromptText.trim()}
                       class="self-end flex items-center gap-1.5 bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white font-semibold text-xs px-4 py-2.5 rounded-lg transition-colors cursor-pointer">
-                      {isVideoProcessing ? 'Preparing…' : 'Prepare script'}
+                      {isVideoProcessing ? 'Preparando…' : 'Preparar roteiro'}
                     </button>
                   {:else if !videoGeneration}
                     <div class="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-xs text-zinc-300">
-                      <p class="font-semibold text-emerald-300">Script ready for review</p>
-                      <p class="mt-1 text-zinc-500">Generation starts only after your confirmation.</p>
+                      <p class="font-semibold text-emerald-300">Roteiro pronto para revisão</p>
+                      <p class="mt-1 text-zinc-500">A geração só começa após sua confirmação.</p>
                     </div>
                     <div class="flex justify-between gap-2">
-                      <button class="text-xs text-zinc-500 hover:text-zinc-300" on:click={() => videoProject = null}>Edit request</button>
+                      <button class="text-xs text-zinc-500 hover:text-zinc-300" on:click={() => videoProject = null}>Editar pedido</button>
                       <button on:click={generateCanvasVideo} disabled={isVideoProcessing}
                         class="bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white font-semibold text-xs px-4 py-2.5 rounded-lg transition-colors cursor-pointer">
-                        {isVideoProcessing ? 'Starting…' : 'Approve and generate video'}
+                        {isVideoProcessing ? 'Iniciando…' : 'Aprovar e gerar vídeo'}
                       </button>
                     </div>
                   {:else if videoGeneration.status === 'completed'}
-                    <div class="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-xs text-emerald-200">Video complete.</div>
+                    <div class="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-xs text-emerald-200">Vídeo concluído.</div>
                     <video class="w-full rounded-xl border border-white/[0.08] bg-black" controls src={videoGeneration.videoUrl}></video>
                   {:else if videoGeneration.status === 'failed'}
-                    <div class="rounded-xl border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-300">Rendering failed. You can adjust the request and try again.</div>
+                    <div class="rounded-xl border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-300">A renderização falhou. Você pode ajustar o pedido e tentar de novo.</div>
                   {:else}
-                    <div class="rounded-xl border border-violet-500/20 bg-violet-500/5 p-3 text-xs text-violet-200">Rendering video… this may take a few moments.</div>
+                    <div class="rounded-xl border border-violet-500/20 bg-violet-500/5 p-3 text-xs text-violet-200">Renderizando vídeo… isso pode levar alguns instantes.</div>
                   {/if}
                   {#if videoError}<p class="text-[11px] text-red-400">{videoError}</p>{/if}
                 </div>
@@ -1265,7 +1265,7 @@ document.addEventListener('click', function(e) {
                 <svg viewBox="0 0 16 16" fill="none" width="14" height="14"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/><path d="M5 8l2 2 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 Deploy realizado!
               </div>
-              <a href={publishUrl} target="_blank" rel="noopener noreferrer" class="rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 transition-colors">Open ↗</a>
+              <a href={publishUrl} target="_blank" rel="noopener noreferrer" class="rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 transition-colors">Abrir ↗</a>
             </div>
           {/if}
           {#if publishError}
@@ -1294,7 +1294,7 @@ document.addEventListener('click', function(e) {
             {:else}
               <div class="flex flex-col items-center justify-center h-full gap-3 text-zinc-600 font-mono text-xs">
                 <svg viewBox="0 0 48 48" fill="none" width="40" height="40" class="opacity-20"><rect x="6" y="8" width="36" height="32" rx="5" stroke="currentColor" stroke-width="1.2"/><path d="M18 20l-5 4 5 4M30 20l5 4-5 4M22 16l4 16" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <p>No HTML to display</p>
+                <p>Nenhum HTML para exibir</p>
               </div>
             {/if}
 
@@ -1304,11 +1304,11 @@ document.addEventListener('click', function(e) {
               <textarea
                 value={codeHtml}
                 on:input={handleCodeInput}
-                on:blur={() => pushHistory(html, 'Code edit')}
+                on:blur={() => pushHistory(html, 'Edição de código')}
                 on:keydown={handleCodeKeydown}
                 class="w-full h-full bg-transparent text-zinc-300 font-mono text-sm p-4 resize-none border-none outline-none focus:ring-0 selection:bg-zinc-800 leading-relaxed"
                 style="font-size: clamp(12px, 2.5vw, 14px);"
-                placeholder="Enter or edit HTML code here..."
+                placeholder="Insira ou edite o código HTML aqui..."
                 spellcheck="false"
                 autocorrect="off"
                 autocapitalize="off"
@@ -1333,7 +1333,7 @@ document.addEventListener('click', function(e) {
             <div class="flex items-center justify-between px-3 py-2 border-b border-white/[0.05]">
               <!-- Mobile drag handle -->
               <div class="md:hidden absolute top-1.5 left-1/2 -translate-x-1/2 w-10 h-1 rounded-full bg-zinc-700"></div>
-              <span class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-1 md:mt-0">Styles</span>
+              <span class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-1 md:mt-0">Estilos</span>
               <button
                 class="flex h-6 w-6 items-center justify-center rounded text-zinc-600 hover:text-zinc-300 transition-colors"
                 on:click={() => { showCssPanel = false; selectedElement = null; }}
@@ -1358,7 +1358,7 @@ document.addEventListener('click', function(e) {
           on:click={undo}
           disabled={!canUndo}
           class="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.06] bg-zinc-900 text-zinc-500 transition-all hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer active:scale-95"
-          title="Undo"
+          title="Desfazer"
         >
           <svg viewBox="0 0 16 16" fill="none" width="11" height="11"><path d="M3 7.5A5 5 0 0 1 13 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M3 4.5v3h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
@@ -1367,7 +1367,7 @@ document.addEventListener('click', function(e) {
           on:click={redo}
           disabled={!canRedo}
           class="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.06] bg-zinc-900 text-zinc-500 transition-all hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer active:scale-95"
-          title="Redo"
+          title="Refazer"
         >
           <svg viewBox="0 0 16 16" fill="none" width="11" height="11"><path d="M13 7.5A5 5 0 0 0 3 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M13 4.5v3h-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
@@ -1405,15 +1405,15 @@ document.addEventListener('click', function(e) {
             {historyIndex + 1}/{history.length}
           </button>
         {:else}
-          <span class="text-[10px] text-zinc-700 font-mono">No history</span>
+          <span class="text-[10px] text-zinc-700 font-mono">Sem histórico</span>
         {/if}
 
         <!-- History dropdown -->
         {#if showHistory && history.length > 1}
           <div class="absolute bottom-12 left-0 right-0 mx-2 z-50 rounded-xl border border-white/[0.08] bg-zinc-900 shadow-2xl shadow-black/60 overflow-hidden">
             <div class="flex items-center justify-between px-3 py-2 border-b border-white/[0.06]">
-              <p class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider">History</p>
-              <button class="text-[10px] text-zinc-600 hover:text-zinc-400" on:click={() => showHistory = false}>Close</button>
+              <p class="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider">Histórico</p>
+              <button class="text-[10px] text-zinc-600 hover:text-zinc-400" on:click={() => showHistory = false}>Fechar</button>
             </div>
             <div class="max-h-48 overflow-y-auto">
               {#each [...history].reverse() as entry, ri}
@@ -1432,7 +1432,7 @@ document.addEventListener('click', function(e) {
                     <p class="text-[10px] text-zinc-600 font-mono">{formatTs(entry.ts)} · {fmtSize(entry.size)}</p>
                   </div>
                   {#if i === historyIndex}
-                    <span class="flex-shrink-0 text-[9px] text-indigo-400 font-semibold uppercase tracking-wider">current</span>
+                    <span class="flex-shrink-0 text-[9px] text-indigo-400 font-semibold uppercase tracking-wider">atual</span>
                   {/if}
                 </button>
               {/each}

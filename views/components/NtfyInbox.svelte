@@ -272,7 +272,7 @@
         try {
             const result = await api("/confirmations/pending", "GET", null, "cognitive-governance");
             if (isFailedResult(result)) {
-                govError = resultErrorMessage(result, "Could not load pending approvals.");
+                govError = resultErrorMessage(result, "Não foi possível carregar as aprovações pendentes.");
                 return;
             }
             const rows = Array.isArray(result) ? result : [];
@@ -293,8 +293,8 @@
                 const first = fresh[0];
                 setToast({
                     id: `gov-toast:${first.id}`,
-                    title: "Approval needed",
-                    message: first.reason || `The action ${first.tool} awaits your approval.`,
+                    title: "Aprovação necessária",
+                    message: first.reason || `A ação ${first.tool} aguarda sua aprovação.`,
                     click: `${window.location.origin}${window.location.pathname}?open=chat&session=${encodeURIComponent(first.sessionId)}`,
                     priority: 5,
                     kind: "governance",
@@ -348,7 +348,7 @@
             "cognitive-governance",
         );
         if (isFailedResult(result)) {
-            const message = resultErrorMessage(result, approved ? "Could not approve this action." : "Could not deny this action.");
+            const message = resultErrorMessage(result, approved ? "Não foi possível aprovar esta ação." : "Não foi possível negar esta ação.");
             pending.busy = false;
             pending.error = message;
             // After a server restart the original action is gone from
@@ -364,7 +364,7 @@
             // Blocked actions stay blocked; everything else stops asking.
             const policy = await api("/policy", "POST", { sessionId: pending.sessionId, mode: "auto" }, "cognitive-governance");
             if (isFailedResult(policy)) {
-                govError = `Approved once, but the session could not be switched to automatic mode: ${resultErrorMessage(policy, "unknown error")}`;
+                govError = `Aprovado uma vez, mas não foi possível mudar a sessão para o modo automático: ${resultErrorMessage(policy, "unknown error")}`;
             }
         }
         govPending = govPending.filter((entry) => entry.id !== pending.id);
@@ -375,7 +375,7 @@
         if (!item?.requestId || item.busy) return;
         const sessionId = notificationSessionId(item);
         if (!sessionId) {
-            item.error = "Could not identify the session that owns this request.";
+            item.error = "Não foi possível identificar a sessão dona deste pedido.";
             items = items;
             return;
         }
@@ -385,7 +385,7 @@
         const result = await api("/permission/resolve", "POST", { request_id: item.requestId, session_id: sessionId, decision });
         item.busy = false;
         if (isFailedResult(result)) {
-            const message = resultErrorMessage(result, decision === "allow" ? "Could not approve this request." : "Could not deny this request.");
+            const message = resultErrorMessage(result, decision === "allow" ? "Não foi possível aprovar este pedido." : "Não foi possível negar este pedido.");
             item.error = message;
             // The request lives only in memory with a timeout: once it is
             // gone there is nothing left to resolve, so the card can be
@@ -457,19 +457,19 @@
 
 <div class="ntfy-root" aria-live="polite">
     {#if showToggle}
-        <button class="inbox-toggle" class:has-unread={unreadCount > 0} on:click={() => (centerOpen = !centerOpen)} aria-label="Open notifications" aria-expanded={centerOpen}>
+        <button class="inbox-toggle" class:has-unread={unreadCount > 0} on:click={() => (centerOpen = !centerOpen)} aria-label="Abrir notificações" aria-expanded={centerOpen}>
             <svg viewBox="0 0 20 20" fill="none" width="15" height="15" aria-hidden="true"><path d="M15.2 8.4a5.2 5.2 0 0 0-10.4 0c0 6-2 6.2-2 7.1h14.4c0-.9-2-1.1-2-7.1ZM8 17.2h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
             {#if unreadCount}<span>{unreadCount > 9 ? "9+" : unreadCount}</span>{/if}
         </button>
     {/if}
     {#if centerOpen}
-        <section class="inbox-center" role="dialog" aria-label="Notifications">
-            <header><strong>Notifications</strong><button on:click={clearAll} disabled={!items.some((item) => item.kind !== "governance")}>Clear</button></header>
+        <section class="inbox-center" role="dialog" aria-label="Notificações">
+            <header><strong>Notificações</strong><button on:click={clearAll} disabled={!items.some((item) => item.kind !== "governance")}>Limpar</button></header>
             {#if govLoading || govError || governanceQueue.length}
                 <div class="gov-section">
                     <div class="gov-section-head">
-                        <strong>Approvals pending ({governanceQueue.length})</strong>
-                        <button on:click={loadGovernancePending} disabled={govLoading}>{govLoading ? "Loading…" : "Refresh"}</button>
+                        <strong>Aprovações pendentes ({governanceQueue.length})</strong>
+                        <button on:click={loadGovernancePending} disabled={govLoading}>{govLoading ? "Carregando…" : "Atualizar"}</button>
                     </div>
                     {#if govError}<p class="gov-error" role="alert">{govError}</p>{/if}
                     {#each governanceQueue as entry (entry.ref.id)}
@@ -483,8 +483,8 @@
                                 <p class="gov-question">{pending.question || pending.reason}</p>
                                 {#if pending.reason && pending.question && pending.reason !== pending.question}<p class="gov-reason">{pending.reason}</p>{/if}
                                 <dl class="gov-meta">
-                                    <div><dt>Session</dt><dd>{shortSessionId(pending.sessionId)}</dd></div>
-                                    <div><dt>Waiting</dt><dd>{timeAgo(pending.createdAt)}</dd></div>
+                                    <div><dt>Sessão</dt><dd>{shortSessionId(pending.sessionId)}</dd></div>
+                                    <div><dt>Aguardando</dt><dd>{timeAgo(pending.createdAt, Date.now(), "pt")}</dd></div>
                                 </dl>
                                 {#if pending.signature}<code class="gov-signature">{pending.signature}</code>{/if}
                                 {#if pending.params.length}
@@ -495,55 +495,55 @@
                                     </table>
                                 {/if}
                                 {#if pending.expired}
-                                    <p class="gov-expired" role="alert">Expired after a server restart — the action must be proposed again. Denying still works.</p>
+                                    <p class="gov-expired" role="alert">Expirada após reinício do servidor — a ação precisa ser proposta novamente. Negar continua a funcionar.</p>
                                 {/if}
                                 {#if pending.error}<p class="gov-error" role="alert">{pending.error}</p>{/if}
                                 {#if pending.confirmAlways}
-                                    <p class="gov-always-note">Approve this action and switch this session to automatic mode? Future actions will no longer ask for approval (blocked actions stay blocked).</p>
+                                    <p class="gov-always-note">Aprovar esta ação e mudar esta sessão para o modo automático? As próximas ações deixarão de pedir aprovação (as bloqueadas continuam bloqueadas).</p>
                                     <div class="gov-actions">
-                                        <button class="ghost" on:click={() => cancelApproveAlways(pending)} disabled={pending.busy}>Back</button>
-                                        <button class="primary" on:click={() => resolveGovernancePending(pending, true, { always: true })} disabled={pending.busy}>Yes, approve always</button>
+                                        <button class="ghost" on:click={() => cancelApproveAlways(pending)} disabled={pending.busy}>Voltar</button>
+                                        <button class="primary" on:click={() => resolveGovernancePending(pending, true, { always: true })} disabled={pending.busy}>Sim, aprovar sempre</button>
                                     </div>
                                 {:else}
                                     <div class="gov-actions">
-                                        <button class="ghost" on:click={() => openGovChat(pending)}>View in chat</button>
-                                        <button class="ghost" on:click={() => resolveGovernancePending(pending, false)} disabled={pending.busy}>{pending.cancelLabel || "Deny"}</button>
-                                        <button class="ghost" on:click={() => askApproveAlways(pending)} disabled={pending.busy || pending.expired}>Approve always</button>
-                                        <button class="primary" on:click={() => resolveGovernancePending(pending, true)} disabled={pending.busy || pending.expired}>{pending.confirmLabel || "Approve once"}</button>
+                                        <button class="ghost" on:click={() => openGovChat(pending)}>Ver no chat</button>
+                                        <button class="ghost" on:click={() => resolveGovernancePending(pending, false)} disabled={pending.busy}>{pending.cancelLabel || "Negar"}</button>
+                                        <button class="ghost" on:click={() => askApproveAlways(pending)} disabled={pending.busy || pending.expired}>Aprovar sempre</button>
+                                        <button class="primary" on:click={() => resolveGovernancePending(pending, true)} disabled={pending.busy || pending.expired}>{pending.confirmLabel || "Aprovar uma vez"}</button>
                                     </div>
-                                    <p class="gov-consequence">Approve runs the proposed action once. Deny blocks it.</p>
+                                    <p class="gov-consequence">Aprovar executa a ação proposta uma vez. Negar bloqueia-a.</p>
                                 {/if}
                             </article>
                         {:else}
                             {@const item = entry.ref}
                             <article class="gov-card" class:unavailable={item.unavailable}>
                                 <div class="gov-card-head">
-                                    <strong>{permissionToolName(item.message) || "Approval needed"}</strong>
+                                    <strong>{permissionToolName(item.message) || "Aprovação necessária"}</strong>
                                     <span class="gov-badge">claude-cli</span>
                                 </div>
                                 <p class="gov-question">{item.message}</p>
                                 <dl class="gov-meta">
-                                    <div><dt>Session</dt><dd>{shortSessionId(notificationSessionId(item))}</dd></div>
-                                    <div><dt>Waiting</dt><dd>{timeAgo(new Date(item.receivedAt).toISOString())}</dd></div>
+                                    <div><dt>Sessão</dt><dd>{shortSessionId(notificationSessionId(item))}</dd></div>
+                                    <div><dt>Aguardando</dt><dd>{timeAgo(new Date(item.receivedAt).toISOString(), Date.now(), "pt")}</dd></div>
                                 </dl>
                                 {#if item.error}<p class="gov-error" role="alert">{item.error}</p>{/if}
                                 {#if item.unavailable}
-                                    <p class="gov-expired" role="alert">This request is no longer available — it expired or was already answered.</p>
+                                    <p class="gov-expired" role="alert">Este pedido já não está disponível — expirou ou já foi respondido.</p>
                                     <div class="gov-actions">
-                                        <button class="ghost" on:click={() => removePermissionItem(item)}>Remove</button>
+                                        <button class="ghost" on:click={() => removePermissionItem(item)}>Remover</button>
                                     </div>
                                 {:else}
                                     <div class="gov-actions">
-                                        <button class="ghost" on:click={() => activate(item)}>View in chat</button>
-                                        <button class="ghost" on:click={() => resolvePermissionItem(item, "deny")} disabled={item.busy}>Deny</button>
-                                        <button class="primary" on:click={() => resolvePermissionItem(item, "allow")} disabled={item.busy}>Approve</button>
+                                        <button class="ghost" on:click={() => activate(item)}>Ver no chat</button>
+                                        <button class="ghost" on:click={() => resolvePermissionItem(item, "deny")} disabled={item.busy}>Negar</button>
+                                        <button class="primary" on:click={() => resolvePermissionItem(item, "allow")} disabled={item.busy}>Aprovar</button>
                                     </div>
-                                    <p class="gov-consequence">Approve lets the tool run once. Deny blocks it. Terminal requests have no always-approve.</p>
+                                    <p class="gov-consequence">Aprovar deixa a ferramenta correr uma vez. Negar bloqueia-a. Pedidos do terminal não têm aprovar-sempre.</p>
                                 {/if}
                             </article>
                         {/if}
                     {:else}
-                        {#if govLoading}<p class="gov-loading">Loading approvals…</p>{/if}
+                        {#if govLoading}<p class="gov-loading">Carregando aprovações…</p>{/if}
                     {/each}
                 </div>
             {/if}
@@ -553,7 +553,7 @@
                         <span><strong>{item.title}</strong><p>{item.message}</p></span><i aria-hidden="true"></i>
                     </button>
                 {/each}
-            {:else if !governanceQueue.length && !govLoading}<p class="empty">No notifications.</p>{/if}
+            {:else if !governanceQueue.length && !govLoading}<p class="empty">Nenhuma notificação.</p>{/if}
         </section>
     {/if}
     {#if toast}
@@ -570,7 +570,7 @@
             <div class="toast-head">
                 <div class="toast-icon"><svg viewBox="0 0 20 20" fill="none" width="17" height="17" aria-hidden="true"><path d="M10 2.5v9m0 3.5h.01M3.6 16.5h12.8c.8 0 1.3-.87.9-1.56L10.9 3.8a1.04 1.04 0 0 0-1.8 0L2.7 14.94c-.4.69.1 1.56.9 1.56Z" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
                 <div class="toast-copy"><strong>{toast.title}</strong><p class:wrap={interaction}>{toast.message}</p></div>
-                <button class="dismiss" on:click|stopPropagation={() => (toast.kind === "governance" ? closeToast() : interaction ? respond("cancel") : remove(toast))} aria-label={toast.kind === "governance" ? "Close notification" : interaction ? "Cancel" : "Dismiss notification"}><svg viewBox="0 0 16 16" fill="none" width="15" height="15"><path d="m4 4 8 8m0-8-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+                <button class="dismiss" on:click|stopPropagation={() => (toast.kind === "governance" ? closeToast() : interaction ? respond("cancel") : remove(toast))} aria-label={toast.kind === "governance" ? "Fechar notificação" : interaction ? "Cancelar" : "Dispensar notificação"}><svg viewBox="0 0 16 16" fill="none" width="15" height="15"><path d="m4 4 8 8m0-8-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
             </div>
 
             {#if interaction?.type === "prompt"}
@@ -579,19 +579,19 @@
                         bind:this={promptInput}
                         bind:value={answer}
                         on:keydown={onPromptKey}
-                        placeholder="Your response"
+                        placeholder="Sua resposta"
                         disabled={sending}
-                        aria-label="Response"
+                        aria-label="Resposta"
                     />
                     <div class="toast-actions">
-                        <button class="ghost" on:click={() => respond("cancel")} disabled={sending}>Cancel</button>
-                        <button class="primary" on:click={() => respond("submit")} disabled={sending || !answer.trim()}>Send</button>
+                        <button class="ghost" on:click={() => respond("cancel")} disabled={sending}>Cancelar</button>
+                        <button class="primary" on:click={() => respond("submit")} disabled={sending || !answer.trim()}>Enviar</button>
                     </div>
                 </div>
             {:else if interaction?.type === "confirm"}
                 <div class="toast-actions">
-                    <button class="ghost" on:click={() => respond("cancel")} disabled={sending}>Cancel</button>
-                    <button class="primary" on:click={() => respond("confirm")} disabled={sending}>Confirm</button>
+                    <button class="ghost" on:click={() => respond("cancel")} disabled={sending}>Cancelar</button>
+                    <button class="primary" on:click={() => respond("confirm")} disabled={sending}>Confirmar</button>
                 </div>
             {:else if dismissMs}
                 {#key toast.id}

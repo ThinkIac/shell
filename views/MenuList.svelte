@@ -237,7 +237,7 @@
                 </div>
                 {#if item.editable && expandedEditId === item.id}
                     <div class="edit-panel">
-                        <PackageWidget url={item.url} title={item.label} flat edit />
+                        <PackageWidget url={item.url} title={item.label} flat edit {theme} />
                     </div>
                 {/if}
             </div>
@@ -304,8 +304,8 @@
                             class="flex min-h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[var(--tk-radius-md)] border border-[var(--rail-border)] bg-[var(--rail-flat)] text-[var(--rail-txt-3)] transition-[transform,opacity] duration-200 ease-out enabled:cursor-pointer enabled:hover:text-[var(--rail-txt)] enabled:active:scale-[0.94] disabled:cursor-not-allowed disabled:opacity-35"
                             on:click={onCloseAllChats}
                             disabled={chatTabs.length === 0}
-                            aria-label="Close completed conversations"
-                            title="Closes completed conversations and keeps active and unread ones"
+                            aria-label="Fechar conversas prontas"
+                            title="Fecha as conversas prontas; mantém as em andamento e não lidas"
                         >
                             <svg viewBox="0 0 16 16" fill="none" width="14" height="14" aria-hidden="true">
                                 <path d="M3.5 4.5h9M6 2.5h4M5 4.5l.5 9h5l.5-9M6.8 7v4M9.2 7v4" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>

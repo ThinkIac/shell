@@ -23,7 +23,7 @@ export class Pcm16WavDecoder {
     if (!this.headerParsed) {
       if (this.pending.length < 44) return new Float32Array(0)
       if (ascii(this.pending, 0, 4) !== 'RIFF' || ascii(this.pending, 8, 4) !== 'WAVE') {
-        throw new Error('TTS stream does not contain valid WAV data')
+        throw new Error('Stream TTS não contém WAV válido')
       }
       const view = new DataView(this.pending.buffer, this.pending.byteOffset, this.pending.byteLength)
       const format = view.getUint16(20, true)
@@ -31,9 +31,9 @@ export class Pcm16WavDecoder {
       this.sampleRate = view.getUint32(24, true)
       const bits = view.getUint16(34, true)
       if (format !== 1 || this.channels !== 1 || bits !== 16 || !this.sampleRate) {
-        throw new Error('TTS stream requires mono PCM16 WAV')
+        throw new Error('Stream TTS exige WAV PCM16 mono')
       }
-      if (ascii(this.pending, 36, 4) !== 'data') throw new Error('WAV stream has no audio data block')
+      if (ascii(this.pending, 36, 4) !== 'data') throw new Error('Stream WAV sem bloco de áudio')
       this.pending = this.pending.subarray(44)
       this.headerParsed = true
     }
@@ -55,7 +55,7 @@ export class StreamingPcmPlayer {
   constructor({ createAudioContext, initialBufferSeconds = 1.5 } = {}) {
     this.createAudioContext = createAudioContext || (() => {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext
-      if (!AudioContextClass) throw new Error('Audio streaming is not supported by this browser')
+      if (!AudioContextClass) throw new Error('Streaming de áudio não é suportado neste navegador')
       return new AudioContextClass()
     })
     this.context = null
@@ -72,7 +72,7 @@ export class StreamingPcmPlayer {
   get isPaused() { return this.context?.state === 'suspended' }
 
   async playResponse(response, handlers = {}) {
-    if (!response?.body?.getReader) throw new Error('Response does not support incremental streaming')
+    if (!response?.body?.getReader) throw new Error('Resposta não oferece streaming incremental')
     this.cancelled = false
     this.handlers = handlers
     this.context = this.createAudioContext()
@@ -88,7 +88,7 @@ export class StreamingPcmPlayer {
         const samples = decoder.push(value)
         if (samples.length) this.schedule(samples, decoder.sampleRate)
       }
-      if (!this.cancelled && !decoder.headerParsed) throw new Error('TTS stream ended without audio')
+      if (!this.cancelled && !decoder.headerParsed) throw new Error('Stream TTS terminou sem áudio')
       if (!this.cancelled) await Promise.all(this.endPromises)
     } finally {
       if (!this.cancelled) {

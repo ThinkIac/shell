@@ -1,4 +1,6 @@
 <script>
+    import { reorderTabsByPointer } from "./lib/window-drag.js";
+    import { openWindowOnCtrlClick } from "./lib/window-click.js";
     import { createEventDispatcher, onMount, tick } from "svelte";
     import SlateIcon from "./components/SlateIcon.svelte";
 
@@ -18,10 +20,19 @@
     }
 
     function selectTab(tab) { dispatch("selectTab", tab.sessionId); }
+    function activateTab(event, tab) {
+        const kind = tab.type === "app" || isAppTab(tab.sessionId) ? "app" : "chat";
+        if (editingId === tab.sessionId ||
+            !openWindowOnCtrlClick(event, kind, tab.sessionId, tab.name, tab.url)) selectTab(tab);
+    }
     function handleNewTab() { dispatch("newTab"); }
     function handleClose(sessionId) { dispatch("closeTab", sessionId); }
     function handleOpenMenu() { dispatch("openMenu"); }
-    function openSeparate(tab) { dispatch("openSeparate", tab); }
+    function openSeparate(tab, pointer = null) { dispatch("openSeparate", { tab, pointer }); }
+    function detachTab(tab, event) {
+        openSeparate(tab, { x: event.clientX, y: event.clientY });
+        handleClose(tab.sessionId);
+    }
     let headerMenuOpen = false;
     function runHeaderAction(action) { headerMenuOpen = false; dispatch("headerAction", action); }
 
@@ -202,6 +213,16 @@
         handle.setPointerCapture?.(pointerId);
     }
 
+    function trackPointerTab(event, sourceId, drop = false) {
+        const target = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-window-drag-tab]");
+        const targetId = target?.dataset.windowDragTab;
+        draggingId = sourceId;
+        overId = targetId === sourceId ? null : targetId;
+        if (!drop || !overId) return;
+        const bounds = target.getBoundingClientRect();
+        dispatch("moveTab", { sourceId, targetId, after: event.clientX > bounds.left + bounds.width / 2 });
+    }
+
     function dragStart(event, tab) {
         draggingId = tab.sessionId;
         event.dataTransfer.effectAllowed = "move";
@@ -243,7 +264,7 @@
         <button
             class="mobile-menu-btn"
             on:click={handleOpenMenu}
-            aria-label="Open menu"
+            aria-label="Abrir menu"
         >
             <svg viewBox="0 0 16 16" fill="none" width="15" height="15">
                 <path d="M2 4.5h12M2 8h12M2 11.5h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
@@ -259,7 +280,7 @@
                 <div
                     class="mobile-tab"
                     class:active
-                    on:click={() => selectTab(tab)}
+                    on:click={(event) => activateTab(event, tab)}
                     on:contextmenu|preventDefault={(e) => openMobileMenu(e, tab)}
                 >
                     <span class="mobile-tab-icon">
@@ -292,7 +313,7 @@
                     <button
                         class="mobile-tab-close"
                         on:click|stopPropagation={() => handleClose(tab.sessionId)}
-                        aria-label="Close"
+                        aria-label="Fechar"
                     >
                         <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" width="8" height="8">
                             <line x1="2" y1="2" x2="8" y2="8"/><line x1="8" y1="2" x2="2" y2="8"/>
@@ -304,11 +325,11 @@
                         <div class="mobile-ctx-menu" on:click|stopPropagation>
                             <button class="ctx-item" on:click={startMobileRename}>
                                 <svg viewBox="0 0 16 16" fill="none" width="12" height="12"><path d="M11 2l3 3-9 9H2v-3L11 2z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
-                                Rename
+                                Renomear
                             </button>
                             <button class="ctx-item danger" on:click={mobileClose}>
                                 <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" width="10" height="10"><line x1="2" y1="2" x2="10" y2="10"/><line x1="10" y1="2" x2="2" y2="10"/></svg>
-                                Close
+                                Fechar
                             </button>
                         </div>
                         <!-- click-away -->
@@ -317,7 +338,7 @@
                 </div>
             {/each}
 
-            <button class="mobile-new-btn" on:click={handleNewTab} aria-label="New tab">
+            <button class="mobile-new-btn" on:click={handleNewTab} aria-label="Nova aba">
                 <svg viewBox="0 0 14 14" fill="none" width="12" height="12">
                     <path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
                 </svg>
@@ -343,13 +364,23 @@
             {@const isApp = tab.type === 'app' || isAppTab(tab.sessionId)}
             <div
                 class="tab-item"
+                class:window-detachable={hostedByDesktop}
                 class:active
                 class:app-tab={isApp}
                 class:dragging={draggingId === tab.sessionId}
                 class:reorder-target={overId === tab.sessionId}
-                draggable="true"
-                on:click={() => selectTab(tab)}
-                on:dblclick|preventDefault={() => !isApp && startRename(tab)}
+                data-window-drag-tab={tab.sessionId}
+                use:reorderTabsByPointer={{
+                    enabled: hostedByDesktop && !editing,
+                    onMove: (event) => trackPointerTab(event, tab.sessionId),
+                    onDrop: (event) => trackPointerTab(event, tab.sessionId, true),
+                    onClose: () => handleClose(tab.sessionId),
+                    onDetach: (event) => detachTab(tab, event),
+                    onEnd: dragEnd,
+                }}
+                draggable={!hostedByDesktop}
+                on:click={(event) => activateTab(event, tab)}
+                on:dblclick|preventDefault={(event) => !event.ctrlKey && !isApp && startRename(tab)}
                 on:dragstart={(event) => dragStart(event, tab)}
                 on:dragend={dragEnd}
                 on:dragover={(event) => dragOver(event, tab)}
@@ -382,11 +413,11 @@
                 {/if}
 
                 {#if hostedByDesktop}
-                    <button class="tab-mini-btn" on:click|stopPropagation={() => openSeparate(tab)} title="Open in separate window" aria-label="Open in separate window">
+                    <button class="tab-mini-btn" on:click|stopPropagation={() => openSeparate(tab)} title="Abrir em janela separada" aria-label="Abrir em janela separada">
                         <svg viewBox="0 0 14 14" fill="none" width="10" height="10"><rect x="2" y="2" width="7" height="7" rx="1" stroke="currentColor" stroke-width="1.2"/><path d="M6 5h6v7H5V6" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
                     </button>
                 {/if}
-                <button class="tab-close-btn" on:click|stopPropagation={() => handleClose(tab.sessionId)} title="Close">
+                <button class="tab-close-btn" on:click|stopPropagation={() => handleClose(tab.sessionId)} title="Fechar">
                     <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" width="9" height="9">
                         <line x1="2" y1="2" x2="10" y2="10"/><line x1="10" y1="2" x2="2" y2="10"/>
                     </svg>
@@ -394,16 +425,16 @@
             </div>
         {/each}
 
-        <button class="tab-new-btn" on:click={handleNewTab} title="New tab">
+        <button class="tab-new-btn" on:click={handleNewTab} title="Nova aba">
             <svg viewBox="0 0 14 14" fill="none" width="14" height="14">
                 <path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
             </svg>
         </button>
         {#if headerActions.length}
             <div class="header-actions-menu" on:click|stopPropagation>
-                <button class="header-actions-trigger" type="button" on:click={() => (headerMenuOpen = !headerMenuOpen)} aria-label="View actions" aria-expanded={headerMenuOpen} title="View actions">•••</button>
+                <button class="header-actions-trigger" type="button" on:click={() => (headerMenuOpen = !headerMenuOpen)} aria-label="Ações da view" aria-expanded={headerMenuOpen} title="Ações da view">•••</button>
                 {#if headerMenuOpen}
-                    <div class="header-actions-dropdown" role="menu" aria-label="View actions">
+                    <div class="header-actions-dropdown" role="menu" aria-label="Ações da view">
                         {#each headerActions as action (`${action.sourcePackage}:${action.id}`)}
                             <button type="button" role="menuitem" on:click={() => runHeaderAction(action)}>
                                 <strong>{action.label}</strong>{#if action.description}<small>{action.description}</small>{/if}
@@ -413,10 +444,10 @@
                 {/if}
             </div>
         {/if}
-        <div class="tab-resize-handle" role="separator" aria-orientation="horizontal" aria-label="Adjust tab height" on:pointerdown={startResize}></div>
+        <div class="tab-resize-handle" role="separator" aria-orientation="horizontal" aria-label="Ajustar altura das abas" on:pointerdown={startResize}></div>
     </div>
     </div>
-    <button class="tab-bar-toggle" class:collapsed class:preview-hidden={hoverPreview} style="top: {collapsed ? 1 : tabBarHeight - 1}px" on:click={collapsed ? openTabBar : collapseTabBar} aria-label={collapsed ? "Keep tabs open" : "Collapse tabs"} title={collapsed ? "Keep tabs open" : "Collapse tabs"}>
+    <button class="tab-bar-toggle" class:collapsed class:preview-hidden={hoverPreview} style="top: {collapsed ? 1 : tabBarHeight - 1}px" on:click={collapsed ? openTabBar : collapseTabBar} aria-label={collapsed ? "Manter abas abertas" : "Recolher abas"} title={collapsed ? "Manter abas abertas" : "Recolher abas"}>
         <svg viewBox="0 0 26 16" fill="none" width="26" height="16" aria-hidden="true"><path d="M3.5 11L13 5l9.5 6" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
 {/if}
@@ -667,6 +698,7 @@
 .tab-item.pinned { border-left: 1.5px solid var(--w12); }
 .tab-item.app-tab { border-left: 1.5px solid var(--w20); }
 .tab-item.app-tab.active { color: var(--txt); border-bottom-color: var(--w80); background: var(--w04); }
+.tab-item.window-detachable { touch-action: none; }
 .tab-item.dragging { opacity: .42; }
 .tab-item.reorder-target { box-shadow: inset 0 0 0 1px var(--w25); }
 

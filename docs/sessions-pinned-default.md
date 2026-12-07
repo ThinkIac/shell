@@ -52,8 +52,8 @@ cache local, Minimous).
 
 ## Regras de renderização
 
-1. A linha fixada fica **acima** da lista paginada, com o rótulo
-   "Sessão fixa", e **não entra** nos filtros (só favoritos / só
+1. A linha fixada fica **acima** da lista paginada, com o título
+   "Sessão principal", e **não entra** nos filtros (só favoritos / só
    ativas) nem na paginação — está sempre visível quando a Sidebar
    está aberta.
 2. A fixada **não se repete** na lista abaixo (`splitPinnedSession`
@@ -70,7 +70,7 @@ cache local, Minimous).
 5. **Degradação sem Minimous:** o Shell não depende do pacote estar
    instalado — a sessão `id: 'default'` do próprio runtime já é
    tratada como fixada. Se a lista carregou e não traz nenhuma
-   default, mostra-se uma linha de recurso ("Sessão default") que abre
+   default, mostra-se uma linha de recurso ("Sessão principal") que abre
    a `'default'` a pedido pelo fluxo normal de seleção; se o
    carregamento falhou, não se inventa nenhuma sessão.
 
@@ -89,10 +89,10 @@ sem mudar o Shell.
 1. Abrir o Shell com a Sidebar aberta (no desktop, a coluna direita
    aberta — é onde vive o widget `Sessions`; no mobile, o painel
    direito).
-2. No topo do widget, acima da lista paginada, ver a secção
-   "SESSÃO FIXA" com a linha da sessão default.
+2. No topo do widget, acima da lista paginada, ver o cartão
+   "Sessão principal" com fundo cinza quando não está selecionado.
 3. Mudar de página na paginação, ligar "só favoritos" ou "só ativas":
    a linha fixada continua no topo, sem se mover nem desaparecer.
-4. Clicar na linha fixada: abre a conversa contínua (default).
+4. Clicar na linha fixada: abre a conversa contínua (default) e deixa o fundo branco.
 5. Confirmar que a linha fixada não tem estrela nem botão de apagar,
    e que a mesma sessão não aparece repetida na lista abaixo.

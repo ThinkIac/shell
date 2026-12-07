@@ -70,7 +70,7 @@ async function removeProvider(name) {
 
     if (config.providers.length < initialLength) {
         await $('save_settings', config);
-        return { success: true, message: `Provider '${name}' removed.` };
+        return { success: true, message: `Provider '${name}' removido.` };
     }
 
     return { success: false, message: "No provider found for removal." };

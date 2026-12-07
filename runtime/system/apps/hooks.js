@@ -4,7 +4,7 @@ const { dispatchEvent } = require('logos');
 async function onMobileAppsInventory(payload = {}) {
   /**
    * @register_hook device:mobile.apps.inventory.updated
-   * @description Validates and replaces the inventory of launchable activities from an Android device authenticated with Hermes.
+   * @description Valida e substitui o inventário de atividades lançáveis de um Android autenticado no Hermes.
    */
   const record = mobileApps.replace(payload.appId, payload);
   await dispatchEvent('aura:mobile.apps.catalog.updated', {

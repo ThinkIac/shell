@@ -12,9 +12,9 @@
   }
 </script>
 
-<label class="agent-selector" title="Agent for this session">
+<label class="agent-selector" title="Agente desta sessão">
   <span class="agent-mark" aria-hidden="true"></span>
-  <select value={selected} on:change={select} {disabled} aria-label="Agent for this session">
+  <select value={selected} on:change={select} {disabled} aria-label="Agente desta sessão">
     {#each agents as agent (agent.id)}
       <option value={agent.id} disabled={!agent.available}>
         {agent.name}{agent.available ? '' : ' — em breve'}

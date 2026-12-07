@@ -24,7 +24,7 @@ export async function api(path, method = "GET", body = null, packageName = null,
                       timeoutId = setTimeout(() => {
                           timedOut = true;
                           controller?.abort();
-                          reject(new Error(`The route did not respond within ${Math.ceil(timeoutMs / 1000)} seconds.`));
+                          reject(new Error(`A rota não respondeu em ${Math.ceil(timeoutMs / 1000)} segundos.`));
                       }, timeoutMs);
                   }),
               ])
@@ -53,13 +53,13 @@ export async function api(path, method = "GET", body = null, packageName = null,
     } catch (error) {
         if (timedOut) {
             return {
-                error: error?.message || "The route took too long to respond.",
+                error: error?.message || "A rota demorou para responder.",
                 status: 0,
                 code: "request_timeout",
             };
         }
         return {
-            error: error?.message || "Could not connect to the local Runtime.",
+            error: error?.message || "Não foi possível conectar ao Runtime local.",
             status: 0,
             code: "network_unavailable",
         };

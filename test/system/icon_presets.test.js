@@ -12,6 +12,8 @@ test('resolve os presets Lucide declarados pelo manifesto', () => {
   assert.match(resolveIconPreset({ pack: 'lucide', name: 'ToyBrick' }), /<rect/);
   assert.match(resolveIconPreset({ pack: 'lucide', name: 'Settings' }), /<circle/);
   assert.match(resolveIconPreset({ pack: 'lucide', name: 'Folder' }), /<path/);
+  assert.match(resolveIconPreset({ pack: 'lucide', name: 'CalendarCheck2' }), /M18 19l2 2 4-4/);
+  assert.match(resolveIconPreset({ pack: 'lucide', name: 'Workflow' }), /<rect/);
 });
 
 test('presets desconhecidos não geram SVG arbitrário', () => {

@@ -34,7 +34,7 @@
     on:click={() => onSelect("none")}
   >
     <span class="specialist-copy"><strong>None</strong>
-      <small>No extra prompt, no tool restriction, normal model routing.</small></span>
+      <small>Nenhum perfil fixado para o modo No prompt.</small></span>
   </button>
 
   {#if customOptions.length}

@@ -51,7 +51,7 @@ export function installShellControlBridge({ target = window, sessionId, state, e
         if (socket !== connection || connection.readyState !== WebSocket.OPEN || activeSessionId() !== routedSessionId) return;
         connection.send(JSON.stringify({
           type: 'desktop:response', requestId: command.requestId,
-          ok: false, error: error?.message || 'Invalid command',
+          ok: false, error: error?.message || 'Comando inválido',
         }));
       }
     });

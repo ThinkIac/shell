@@ -1,4 +1,5 @@
 <script>
+    import { openWindowOnCtrlClick } from "./lib/window-click.js";
     // ChatSessionsCompact — lista compacta só das abas de CHAT abertas (sem
     // apps, sem histórico). Existe porque no mobile a barra SessionTabs some
     // quando um app está em tela cheia ({#if isMobile && !activeIsApp} em
@@ -53,13 +54,15 @@
                 class:active={activeTab === tab.sessionId}
                 role="button"
                 tabindex="0"
-                on:click={() => select(tab.sessionId)}
+                on:click={(event) => {
+                    if (!openWindowOnCtrlClick(event, "chat", tab.sessionId, tab.name)) select(tab.sessionId);
+                }}
                 on:keydown={(e) => selectFromKeyboard(e, tab.sessionId)}
             >
                 {#if isSessionWorking(tab.sessionId, loadingMap) && activeTab !== tab.sessionId}
-                    <span class="csc-status csc-status-loading" aria-label="Response in progress"></span>
+                    <span class="csc-status csc-status-loading" aria-label="Resposta em andamento"></span>
                 {:else if hasSessionUpdate(tab.sessionId, unreadMap) && activeTab !== tab.sessionId}
-                    <span class="csc-status csc-status-unread" aria-label="New response"></span>
+                    <span class="csc-status csc-status-unread" aria-label="Nova resposta"></span>
                 {/if}
                 <span class="csc-label">{tab.name || tab.sessionId}</span>
                 <button
@@ -67,8 +70,8 @@
                     class="csc-pin"
                     class:pinned={tab.pinned}
                     on:click={(e) => togglePin(e, tab.sessionId)}
-                    aria-label={tab.pinned ? "Unpin conversation" : "Pin conversation"}
-                    title={tab.pinned ? "Unpin conversation" : "Pin conversation"}
+                    aria-label={tab.pinned ? "Desafixar conversa" : "Fixar conversa"}
+                    title={tab.pinned ? "Desafixar conversa" : "Fixar conversa"}
                 >
                     <svg viewBox="0 0 16 16" fill="none" width="13" height="13" aria-hidden="true">
                         <path d="M5.1 2.7h5.8l-.7 3.1 2 2v.9H3.8v-.9l2-2-.7-3.1zM8 8.7v4.6" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
@@ -78,21 +81,22 @@
                     type="button"
                     class="csc-close"
                     on:click={(e) => close(e, tab.sessionId)}
-                    aria-label="Close conversation"
+                    aria-label="Fechar conversa"
                 >×</button>
             </div>
         {/each}
     </div>
     {#if totalPages > 1}
-        <nav class="csc-pagination" aria-label="Open conversation pages">
-            <button type="button" on:click={previousPage} disabled={page === 0} aria-label="Previous page">Previous</button>
+        <nav class="csc-pagination" aria-label="Páginas das conversas abertas">
+            <button type="button" on:click={previousPage} disabled={page === 0} aria-label="Página anterior">Anterior</button>
             <span aria-current="page">{page + 1} de {totalPages}</span>
-            <button type="button" on:click={nextPage} disabled={page === totalPages - 1} aria-label="Next page">Next</button>
+            <button type="button" on:click={nextPage} disabled={page === totalPages - 1} aria-label="Próxima página">Próxima</button>
         </nav>
     {/if}
 {/if}
 
 <style>
+    .csc-item { touch-action: pan-y; }
     .csc-list {
         display: flex;
         flex-direction: column;

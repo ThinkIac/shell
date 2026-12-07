@@ -1,4 +1,5 @@
 <script>
+  import { openWindowOnCtrlClick } from './lib/window-click.js';
   import { onMount, createEventDispatcher } from 'svelte';
   import { flip } from 'svelte/animate';
   import { cubicOut } from 'svelte/easing';
@@ -8,7 +9,7 @@
   import { bagProgress, bagStatus, hasBagSteps } from './lib/session_bag_progress.js';
   import { readFavoriteSessions, toggleFavoriteSession, writeFavoriteSessions } from './lib/favorite_sessions.js';
   import { hasSessionActivity, hasSessionUpdate, isSessionWorking } from './lib/session_activity.js';
-  import { isDefaultSession, pinnedSessionPlaceholder, splitPinnedSession } from './lib/pinned_session.js';
+  import { PINNED_SESSION_TITLE, isDefaultSession, pinnedSessionPlaceholder, splitPinnedSession } from './lib/pinned_session.js';
 
   export let currentSessionId = 'default';
   export let refreshTrigger = 0;
@@ -27,6 +28,7 @@
   let fetchError = false;
   let listSource = null;
   let deletingId = null;
+  let deleteError = null;
   let openingSessionId = null;
   let favoriteSessionIds = [];
   let favoritesOnly = false;
@@ -83,25 +85,6 @@
   $: pageStart = currentPage * PAGE_SIZE;
   $: visibleSessions = filteredSessions.slice(pageStart, pageStart + PAGE_SIZE);
 
-  // Date grouping gives the session list a lightweight visual structure.
-  function sessionGroup(dateStr) {
-    if (!dateStr) return 'Earlier';
-    const str = typeof dateStr === 'string' ? dateStr : JSON.stringify(dateStr);
-    const d = new Date(str);
-    if (isNaN(d)) return 'Earlier';
-    const startOfDay = (dt) => new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
-    const diffDays = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86_400_000);
-    if (diffDays <= 0) return 'Today';
-    if (diffDays === 1) return 'Yesterday';
-    if (diffDays <= 7) return 'Previous 7 days';
-    return 'Earlier';
-  }
-  $: groupedSessions = visibleSessions.map((s, i) => {
-    const group = sessionGroup(s.created_at);
-    const prevGroup = i > 0 ? sessionGroup(visibleSessions[i - 1].created_at) : null;
-    return { session: s, group, showGroupHeader: group !== prevGroup };
-  });
-
   // refreshTrigger chega em rajadas (stream + persistência). Coalescemos sem
   // adicionar uma latência perceptível ao evento já confirmado pelo Runtime.
   $: if (refreshTrigger > 0) scheduleLoad();
@@ -157,7 +140,7 @@
       if (generation !== loadGeneration) return;
       fetchError = true;
       initialLoaded = true;
-      console.error('Failed to load sessions:', error);
+      console.error('Erro ao carregar sessões:', error);
     } finally {
       if (generation === loadGeneration) loading = false;
     }
@@ -184,11 +167,8 @@
     if (openingSessionId) return;
     openingSessionId = sessionId;
     try {
-      const data = await api(`/sessions/${sessionId}/history`, 'GET');
-      const history = Array.isArray(data) ? data : (data?.messages ?? []);
-
       writeShellStorage('current_sessionId', sessionId, 'session selection');
-      dispatch('selectSession', { sessionId, history });
+      dispatch('selectSession', { sessionId });
     } finally {
       openingSessionId = null;
     }
@@ -203,25 +183,37 @@
     // A sessão fixada nunca é apagada (contrato do Minimous) — o botão nem
     // aparece na linha dela, mas a guarda vale para qualquer chamada.
     if (isDefaultSession({ id: sessionId })) return;
+    if (deletingId !== null) return;
     deletingId = sessionId;
-    await api(`/sessions/${sessionId}`, 'DELETE');
-    deletingId = null;
-    dispatch('deleteSession', { sessionId });
-    loadSessions();
+    deleteError = null;
+    try {
+      const path = sessionId === '' ? '/sessions/legacy/empty' : `/sessions/${encodeURIComponent(sessionId)}`;
+      const result = await api(path, 'DELETE');
+      if (result?.success !== true) {
+        deleteError = result?.error || result?.message || 'Could not delete the session.';
+        return;
+      }
+      dispatch('deleteSession', { sessionId });
+      await loadSessions();
+    } finally {
+      deletingId = null;
+    }
   }
 
-  function formatDate(dateStr) {
-    if (!dateStr) return '';
-    const str = typeof dateStr === 'string' ? dateStr : JSON.stringify(dateStr);
-    try {
-      const d = new Date(str);
-      const now = new Date();
-      const diff = now - d;
-      if (diff < 60_000) return 'just now';
-      if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-      if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
-      return d.toLocaleDateString('en-US', { day: '2-digit', month: 'short' });
-    } catch { return ''; }
+  function formatDate(value) {
+    if (!value) return '';
+    const date = new Date(typeof value === 'string' ? value : JSON.stringify(value));
+    const time = date.getTime();
+    if (Number.isNaN(time)) return '';
+
+    const diff = Date.now() - time;
+    if (diff < 60_000) return 'just now';
+    if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+    if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+
+    const day = date.toLocaleDateString('en-US', { day: '2-digit', month: 'short' });
+    const clock = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return `${day} - ${clock}`;
   }
 
   function shortId(id) {
@@ -304,6 +296,7 @@
     </div>
   </header>
 
+  {#if deleteError}<p role="alert">{deleteError}</p>{/if}
   {#if listSource === 'cache' || listSource === 'partial' || fetchError}
     <p class="sessions-status" role="status">
       {#if listSource === 'cache'}
@@ -322,61 +315,36 @@
        filtros. Sem estrela de favorito (o fixo é intrínseco, não uma
        preferência) e sem apagar (a default nunca é apagada). -->
   {#if pinnedSession}
-    {@const pinnedBag = bagFor(pinnedSession.id)}
     {@const pinnedWorking = isSessionWorking(pinnedSession.id, loadingMap)}
     {@const pinnedUnread = hasSessionUpdate(pinnedSession.id, unreadMap)}
-    {@const pinnedPct = bagProgress(pinnedBag)}
-    {@const pinnedShowSteps = hasBagSteps(pinnedBag)}
-    {@const pinnedSt = bagStatus(pinnedBag?.status)}
-    <div class="pinned-session" role="region" aria-label="Sessão fixa">
-      <span class="pinned-session-label">
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="m8 1.9 1.8 3.65 4.03.58-2.92 2.85.69 4.03L8 11.16 4.4 13l.69-4.03L2.17 6.13l4.03-.58L8 1.9Z" />
-        </svg>
-        Sessão fixa
-      </span>
-      <div class:active={pinnedSession.id === currentSessionId} class="session-card group relative flex w-full">
+    {@const pinnedActive = !activeIsApp && pinnedSession.id === currentSessionId}
+    {@const pinnedOpening = openingSessionId === pinnedSession.id}
+    {@const pinnedPreview = (typeof pinnedSession.title === 'string' && pinnedSession.title.trim()) || 'Default'}
+    <div class="pinned-session">
+      <div class="session-card flex w-full" class:active={pinnedActive}>
         <button
           class="session-open"
           on:click={() => selectSession(pinnedSession.id)}
-          aria-current={pinnedSession.id === currentSessionId ? 'page' : undefined}
-          aria-busy={openingSessionId === pinnedSession.id}
-          aria-label="Abrir sessão fixa: {sessionLabel(pinnedSession, pinnedBag)}"
+          aria-current={pinnedActive ? 'page' : undefined}
+          aria-busy={pinnedOpening}
           disabled={openingSessionId !== null}
-          title={sessionLabel(pinnedSession, pinnedBag)}
+          title={pinnedPreview}
         >
-          {#if pinnedBag}
-            <BagProgressRing progress={pinnedPct} status={pinnedSt.key} />
-          {:else}
-            <span
-              class="session-neutral"
-              class:session-neutral-opening={openingSessionId === pinnedSession.id}
-              class:session-neutral-working={openingSessionId !== pinnedSession.id && pinnedWorking}
-              class:session-neutral-unread={openingSessionId !== pinnedSession.id && !pinnedWorking && pinnedUnread}
-              aria-label={openingSessionId === pinnedSession.id ? 'Opening session' : pinnedWorking ? 'Resposta em andamento' : pinnedUnread ? 'Nova resposta' : undefined}
-            >
-              <svg viewBox="0 0 20 20" fill="none">
-                <path d="M4 5.5h12v8H8l-3.5 2v-2H4v-8Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" />
-                <path d="M7 8.5h6M7 11h3.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" />
-              </svg>
-            </span>
-          {/if}
+          <span
+            class="session-neutral"
+            class:session-neutral-opening={pinnedOpening}
+            class:session-neutral-working={!pinnedOpening && pinnedWorking}
+            class:session-neutral-unread={!pinnedOpening && !pinnedWorking && pinnedUnread}
+            aria-label={pinnedOpening ? 'Opening session' : pinnedWorking ? 'Reply in progress' : pinnedUnread ? 'New reply' : undefined}
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M15 15H5l-3 3V5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2z M20 7a2 2 0 0 1 2 2v13l-3-3h-8a2 2 0 0 1-2-2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
 
           <span class="session-copy">
-            <span class="session-title">{sessionLabel(pinnedSession, pinnedBag)}</span>
-            <span class="session-meta">
-              {#if pinnedBag}
-                {#if pinnedShowSteps}
-                  <span class="step-count">{pinnedBag.doneSteps}/{pinnedBag.totalSteps} steps</span>
-                {/if}
-                <span class="status status-{pinnedSt.key}">
-                  <span class="status-mark" aria-hidden="true"></span>
-                  {pinnedSt.label}
-                </span>
-                <span class="meta-separator" aria-hidden="true"></span>
-              {/if}
-              <span>{pinnedSession.placeholder ? 'Sempre aqui — abre a conversa contínua' : formatDate(pinnedSession.created_at)}</span>
-            </span>
+            <span class="session-title">{PINNED_SESSION_TITLE}</span>
+            <span class="session-meta pinned-preview">{pinnedPreview}</span>
           </span>
         </button>
       </div>
@@ -409,7 +377,7 @@
         <span>{activityOnly ? 'No active or updated sessions' : favoritesOnly ? 'No favorite sessions' : 'No sessions'}</span>
       </div>
     {:else}
-      {#each groupedSessions as { session: s, group, showGroupHeader } (s.id)}
+      {#each visibleSessions as s (s.id)}
         {@const active = s.id === currentSessionId}
         {@const opening = s.id === openingSessionId}
         {@const favorite = favoriteSessionIds.includes(s.id)}
@@ -420,13 +388,12 @@
         {@const showSteps = hasBagSteps(bag)}
         {@const st = bagStatus(bag?.status)}
         <div animate:flip={{ duration: reorderDuration, easing: cubicOut }}>
-          {#if showGroupHeader}
-            <span class="session-group-label">{group}</span>
-          {/if}
           <div class:active class="session-card group relative flex w-full">
             <button
               class="session-open"
-              on:click={() => selectSession(s.id)}
+              on:click={(event) => {
+                if (!openWindowOnCtrlClick(event, "chat", s.id, sessionLabel(s, bag))) selectSession(s.id);
+              }}
               aria-current={active ? 'page' : undefined}
               aria-busy={opening}
               disabled={openingSessionId !== null}
@@ -618,19 +585,6 @@
   .session-list::-webkit-scrollbar-thumb {
     border-radius: var(--tk-radius-md);
     background: var(--tk-border);
-  }
-
-  .session-group-label {
-    display: block;
-    padding: 7px 12px 1px;
-    color: var(--tk-muted);
-    font-family: var(--tk-mono);
-    font-size: 8px;
-    font-weight: 400;
-    letter-spacing: .12em;
-    line-height: 1.2;
-    opacity: .58;
-    text-transform: uppercase;
   }
 
   .session-pagination {
@@ -903,36 +857,15 @@
   @media (prefers-reduced-motion: reduce) {
     .session-card { animation: none; }
   }
-
-  /* Sessão fixada — linha própria no topo do widget, com rótulo e um
-     filete a separá-la da lista paginada. Reusa .session-card e
-     .session-open; só o rótulo e o separador são novos. */
-  .pinned-session {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 2px 0 8px;
-    border-bottom: 1px solid var(--tk-border);
-    margin: 0 0 4px;
+  .pinned-session::after {
+    display: block;
+    margin: 5px 10px;
+    border-top: 1px solid var(--tk-border);
+    content: '';
   }
 
-  .pinned-session-label {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 12px 2px;
-    color: var(--tk-muted);
-    font-family: var(--tk-mono);
-    font-size: 8px;
-    font-weight: 400;
-    letter-spacing: .12em;
-    line-height: 1.2;
-    text-transform: uppercase;
-  }
-
-  .pinned-session-label svg {
-    width: 9px;
-    height: 9px;
-    fill: currentColor;
+  .pinned-preview {
+    display: block;
+    text-overflow: ellipsis;
   }
 </style>
