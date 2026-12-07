@@ -57,7 +57,7 @@ export function createFolder(name) {
 export function createFolderWith(name, appIds = []) {
     const id = uid();
     const clean = [...new Set(appIds.filter(Boolean))];
-    const label = (name || "").trim() || "New folder";
+    const label = (name || "").trim() || "Nova pasta";
     folders.update((list) => {
         // Tira esses apps de qualquer pasta anterior antes de agrupar aqui.
         const cleared = list.map((f) => ({

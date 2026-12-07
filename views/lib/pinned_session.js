@@ -21,7 +21,7 @@
 
 export const DEFAULT_SESSION_ID = 'default';
 
-export const PINNED_SESSION_TITLE = 'Sessão default';
+export const PINNED_SESSION_TITLE = 'Main Session';
 
 export function isDefaultSession(session) {
   if (!session) return false;
@@ -57,7 +57,7 @@ export function pinnedSessionPlaceholder() {
     id: DEFAULT_SESSION_ID,
     kind: 'default',
     pinned: true,
-    title: PINNED_SESSION_TITLE,
+    title: null,
     created_at: null,
     placeholder: true,
   };

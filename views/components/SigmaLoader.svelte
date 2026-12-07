@@ -18,7 +18,7 @@
         class="sigma-loader"
         style="--sigma-size: {size}px; --sigma-color: {color}; --sigma-iterations: {loop ? 'infinite' : 1};"
         role="status"
-        aria-label="Loading"
+        aria-label="Carregando"
     >
         <span class="sigma-loader__glyph sigma-loader__glyph--track" aria-hidden="true">Σ</span>
         <span class="sigma-loader__glyph sigma-loader__glyph--fill" aria-hidden="true">Σ</span>

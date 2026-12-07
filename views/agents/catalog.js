@@ -4,14 +4,14 @@ const AGENTS = Object.freeze([
   Object.freeze({
     id: 'agent',
     name: 'Agent',
-    description: 'ThinkIac operational agent',
+    description: 'Agente operacional do ThinkIac',
     available: true,
     capabilities: ['sessions', 'streaming', 'attachments', 'voice', 'workspace'],
   }),
   Object.freeze({
     id: 'scriba',
     name: 'Scriba',
-    description: 'Composable, auditable agent runtime',
+    description: 'Runtime de agentes componível e auditável',
     available: true,
     capabilities: ['sessions', 'streaming', 'tools', 'approvals'],
   }),

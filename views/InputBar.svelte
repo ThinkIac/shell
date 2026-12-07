@@ -1,5 +1,4 @@
 <script>
-  import SystemSurface from "../../ui-schema/views/SystemSurface.svelte";
   import { createEventDispatcher, onDestroy, onMount, tick } from "svelte";
   import { fade, scale } from "svelte/transition";
   import { quintOut } from "svelte/easing";
@@ -8,10 +7,13 @@
   import InputBarIcon from "./components/InputBarIcon.svelte";
   import ModelSelector from "./components/ModelSelector.svelte";
   import SpecialistSelector from "./components/SpecialistSelector.svelte";
+  import SystemSurface from "../../ui-schema/views/SystemSurface.svelte";
   import * as agentRuntime from "./agents/runtime.js";
   import {
     bootstrapInputBarEntries,
-    pinnedActions,
+    actionEntries,
+    maxPinned,
+    DEFAULT_MAX_PINNED,
     stateEntries,
     allInputBarEntries,
     setEntryVisible,
@@ -44,6 +46,11 @@
   export let sessionId = "default";
   export let initial = false;
   export let isMobile = false;
+  export let textOnly = false;
+  export let specMode = false;
+  export let composerDisabled = false;
+  export let placeholder = "";
+  export let sendLabel = "Send";
 
   // ---- Settings ----
   export let moeEnabled = true;
@@ -52,6 +59,62 @@
   let modelOptions = [{ id: "auto", label: "Auto" }];
   let modelLoadedFor = null;
   let modelSaving = false;
+  let modelRequestGeneration = 0;
+
+  let bothSuggestions = [];
+  let suggestionRequest;
+  let dismissedPrefix = null;
+  let suggestionsFor = null;
+  let completionAtEnd = false;
+  let completionComposing = false;
+  let completionScroll = 0;
+
+  $: nextSuggestion = completionAtEnd && !completionComposing && suggestionsFor === value
+    ? bothSuggestions.find(suggestion => suggestion.next)
+    : null;
+
+  function updateCompletionCursor(event) {
+    const field = event.currentTarget;
+    completionAtEnd = field.selectionStart === field.value.length && field.selectionEnd === field.value.length;
+    completionScroll = field.scrollTop;
+  }
+
+  function finishComposition(event) {
+    completionComposing = false;
+    updateCompletionCursor(event);
+  }
+
+  function updateBothSuggestions(prefix, model, disabled, _session) {
+    suggestionRequest?.abort();
+    bothSuggestions = [];
+    suggestionsFor = null;
+    if (disabled || (model !== "both@pybot" && model !== "both") ||
+      !prefix.trim() || prefix.length > 200 || prefix === dismissedPrefix) return;
+
+    const controller = new AbortController();
+    suggestionRequest = controller;
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch("/pybot/api/complete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prefix }),
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const { suggestions } = unwrapRouteData(await response.json());
+        if (!controller.signal.aborted && value === prefix && Array.isArray(suggestions)) {
+          suggestionsFor = prefix;
+          bothSuggestions = suggestions;
+        }
+      } catch {
+        // Typing and sending still work if autocomplete is unavailable.
+      }
+    }, 160);
+    controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  }
+
+  $: if (optionsHydrated) updateBothSuggestions(value, modelOverride, composerDisabled || textOnly || completionComposing, sessionId);
 
   // ---- Especialista da sessão (packages/specialists) ----
   // Mesma regra binária do modelo: fixou um especialista, a sessão INTEIRA
@@ -61,6 +124,28 @@
   let specialistOptions = []; // [{id, kind: "generic"|"custom", name, description}]
   let specialistLoadedFor = null;
   let specialistSaving = false;
+  let activationInfo = null;
+  let activationStatus = "loading";
+  const activationModes = {
+    prompt: { label: "No prompt", description: "O especialista fixado orienta a sessão por suas instruções, ferramentas e modelo." },
+    "on-demand": { label: "Sob demanda", description: "O Agent pode solicitar consultas pontuais aos perfis elegíveis." },
+    shadow: { label: "Observação", description: "A triagem é registrada sem consulta automática; o Agent pode solicitar consultas pontuais." },
+    automatic: { label: "Automático", description: "Os perfis selecionados na triagem podem ser consultados automaticamente; consultas pontuais também estão disponíveis." },
+  };
+
+  async function fetchActivationInfo() {
+    activationStatus = "loading";
+    try {
+      const response = await fetch("/settings/specialist-activation");
+      const data = await response.json();
+      if (!response.ok || !activationModes[data.settings?.mode]) throw new Error("Configuração indisponível");
+      activationInfo = data;
+      activationStatus = "ready";
+    } catch {
+      activationInfo = null;
+      activationStatus = "error";
+    }
+  }
 
   const reasoningModes = [
     { id: "auto", label: "Auto", full: "Automatic", disabled: false },
@@ -89,6 +174,11 @@
   let workspaceModal;
 
   // ---- Entradas contribuídas por pacotes ----
+
+  export function focusComposer() {
+    inputEl?.focus();
+  }
+
   // Registry análogo ao dos menus: pacotes declaram `manifest.inputbar` e viram
   // um ícone fixável na barra. Anexar e falar são os ícones padrão; os demais
   // o usuário fixa (ou não) pelo gerenciador do "⋯".
@@ -140,7 +230,7 @@
   // cada tipo se organiza onde ele vive, em vez de uma lista só misturando
   // ícone da barra com controle de sessão.
   $: allActions = $allInputBarEntries.filter((e) => e.kind !== "state");
-  $: allStates = $allInputBarEntries.filter((e) => e.kind === "state");
+  $: allStates = $allInputBarEntries.filter((e) => e.kind === "state" && (!specMode || e.native === "model"));
 
   // O editor separa ações ativas e desativadas: uma ferramenta desligada não
   // compete visualmente com as disponíveis na barra.
@@ -265,7 +355,7 @@
       return "Location ready for the next message";
     }
     if (entry.command === "toggle-listen-session") {
-      return listenSessionEnabled ? "Stop listening to upcoming responses" : "Listen to upcoming responses";
+      return listenSessionEnabled ? "Parar de ouvir próximas respostas" : "Ouvir próximas respostas";
     }
     return entry.hint || entry.label;
   }
@@ -318,16 +408,19 @@
   // Só recarrega quando a sessão muda de fato: o bloco reativo acima roda a
   // cada alteração de estado do componente e refazer o GET a cada tecla
   // sobrescreveria o que o usuário está digitando no prompt do semi.
-  $: if (sessionId && typeof window !== "undefined" && modelLoadedFor !== sessionId) {
+  $: if ((!textOnly || specMode) && sessionId && typeof window !== "undefined" && modelLoadedFor !== sessionId) {
     modelLoadedFor = sessionId;
+    modelSaving = false;
+    modelOverride = "auto";
+    modelOptions = [];
     fetchModel(sessionId);
   }
 
-  $: if (sessionId && typeof window !== "undefined" && specialistLoadedFor !== sessionId) {
+  $: if (!textOnly && sessionId && typeof window !== "undefined" && specialistLoadedFor !== sessionId) {
     specialistLoadedFor = sessionId;
     fetchSpecialist(sessionId);
   }
-  $: if (sessionId && typeof window !== "undefined" && workspaceLoadedFor !== sessionId) {
+  $: if (!textOnly && sessionId && typeof window !== "undefined" && workspaceLoadedFor !== sessionId) {
     workspaceLoadedFor = sessionId;
     fetchWorkspace(sessionId);
   }
@@ -392,15 +485,17 @@
   }
 
   async function selectWorkspace(path) {
+    const selectedFor = sessionId;
     workspaceLoading = true;
     workspaceError = "";
     try {
       const response = await agentRuntime.request(`/session/workspace`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId, path }),
+        body: JSON.stringify({ session_id: selectedFor, path }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      if (sessionId !== selectedFor) return;
       workspace = data.workspace ?? null;
       await closeWorkspacePicker();
     } catch (error) { workspaceError = error.message; }
@@ -408,23 +503,17 @@
   }
 
   async function fetchModel(id) {
+    if (modelSaving) return;
+    const generation = ++modelRequestGeneration;
     try {
-      const response = await agentRuntime.request(`/session/model?session_id=${encodeURIComponent(id)}`);
-      const state = response.ok ? unwrapRouteData(await response.json()) : {};
+      const response = await agentRuntime.request(`/session/model?session_id=${encodeURIComponent(id)}`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const state = unwrapRouteData(await response.json());
       const catalog = state.catalog ?? {};
-      // Sessão nova sem modelo próprio herda a última escolha (localStorage).
-      const remembered = loadInputBarOptions().model;
-      if ((!state.model || state.model === "auto") && remembered && remembered !== "auto") {
-        const propagate = await agentRuntime.request(`/session/model`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ session_id: id, model: remembered }),
-        });
-        if (propagate.ok) state.model = unwrapRouteData(await propagate.json()).model || remembered;
-      }
-      if (modelLoadedFor !== id) return;
+      if (modelLoadedFor !== id || sessionId !== id || generation !== modelRequestGeneration) return;
       modelOverride = state.model || "auto";
       modelOptions = [
-        { id: "auto", label: "Auto", description: "Chooses by purpose, capabilities, evidence, cost, and latency." },
+        { id: "auto", label: "Auto", description: "Escolhe pelo propósito, capacidades, evidências, custo e latência." },
         ...(catalog.accesses || [])
           .filter((access) => access.enabled && access.authenticated && access.available)
           .map((access) => ({
@@ -447,20 +536,22 @@
     if (modelSaving) return;
     if (id === modelOverride) { closeSelectedSection("native:model"); return; }
     const selectedFor = sessionId;
+    const generation = ++modelRequestGeneration;
     const previous = modelOverride;
     modelOverride = id;
     modelSaving = true;
     try {
-      const response = await agentRuntime.request(`/session/model`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: sessionId, model: id }) });
+      const response = await agentRuntime.request(`/session/model`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: selectedFor, model: id }) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = unwrapRouteData(await response.json());
+      if (sessionId !== selectedFor || generation !== modelRequestGeneration) return;
       modelOverride = data.model || "auto";
       if (sessionId === selectedFor) closeSelectedSection("native:model");
     } catch (error) {
-      modelOverride = previous;
+      if (sessionId === selectedFor && generation === modelRequestGeneration) modelOverride = previous;
       console.error("Erro ao fixar modelo:", error);
     } finally {
-      modelSaving = false;
+      if (generation === modelRequestGeneration) modelSaving = false;
     }
   }
 
@@ -504,10 +595,11 @@
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
       // Confia no servidor, não no clique — mesma regra do modelo.
+      if (sessionId !== selectedFor) return;
       specialist = data.specialistId || "none";
       if (sessionId === selectedFor) closeSelectedSection("native:specialist");
     } catch (error) {
-      specialist = previous; // reverte: melhor a UI recuar do que mentir
+      if (sessionId === selectedFor) specialist = previous; // reverte: melhor a UI recuar do que mentir
       console.error("Erro ao fixar especialista:", error);
     } finally {
       specialistSaving = false;
@@ -515,6 +607,10 @@
   }
 
   onMount(() => {
+    if (textOnly) {
+      if (!isMobile) tick().then(() => inputEl?.focus());
+      return;
+    }
     androidDevice = /Android/i.test(window.navigator.userAgent || "");
     const saved = loadInputBarOptions();
     moeEnabled = saved.moeEnabled;
@@ -558,6 +654,8 @@
   });
 
   onDestroy(() => {
+    suggestionRequest?.abort();
+    if (textOnly) return;
     if (typeof window !== "undefined") {
       delete window.ThinkIacLocationResult;
       window.removeEventListener("agent:listen-session-change", onListenSessionChange);
@@ -571,7 +669,7 @@
     }
   });
 
-  $: if (sessionId && typeof window !== "undefined") readListenSession();
+  $: if (!textOnly && sessionId && typeof window !== "undefined") readListenSession();
 
   // `value` também muda por restauração de rascunho, ditado e troca de
   // sessão, caminhos que não necessariamente disparam `input` no textarea.
@@ -655,20 +753,20 @@
     recording = false;
     dictationProvider = null;
     stopRecordClock();
-    uploadError = `Microphone unavailable: ${event.detail?.message || "unknown error"}`;
+    uploadError = `Microfone indisponível: ${event.detail?.message || "erro desconhecido"}`;
   }
 
   async function toggleAndroidDictation() {
     const bridge = window.__android;
     if (!bridge?.call) {
-      uploadError = "Native dictation is unavailable on this Android device.";
+      uploadError = "Ditado nativo indisponível neste Android.";
       return;
     }
     if (recording) {
       try {
         await bridge.call("input.voice.stop", { sessionId });
       } catch (error) {
-        uploadError = `Could not stop dictation: ${error.message}`;
+        uploadError = `Não foi possível parar o ditado: ${error.message}`;
       }
       return;
     }
@@ -743,7 +841,7 @@
       return true;
     } catch (error) {
       browserRecognition = null;
-      uploadError = `Browser dictation is unavailable: ${error.message}`;
+      uploadError = `Ditado no navegador indisponível: ${error.message}`;
       return false;
     }
   }
@@ -782,16 +880,16 @@
             const message =
               json?.data?.error ||
               json?.error ||
-              `Transcription route unavailable (HTTP ${res.status})`;
+              `Rota de transcrição indisponível (HTTP ${res.status})`;
             throw new Error(message);
           }
-          if (!json) throw new Error("Transcription returned an invalid response");
+          if (!json) throw new Error("A transcrição retornou uma resposta inválida");
           const text = (json.data ?? json)?.text ?? "";
-          if (!text.trim()) throw new Error("Transcription returned an empty response");
+          if (!text.trim()) throw new Error("A transcrição retornou vazia");
           value = value ? `${value} ${text}` : text;
           transcribedFromAudio = true;
         } catch (err) {
-          uploadError = `Transcription failed: ${err.message}`;
+          uploadError = `Transcrição falhou: ${err.message}`;
         } finally {
           transcribing = false;
         }
@@ -802,7 +900,7 @@
       startRecordClock();
       return true;
     } catch (err) {
-      uploadError = `Microphone unavailable: ${err.message}`;
+      uploadError = `Microfone indisponível: ${err.message}`;
       return false;
     }
   }
@@ -861,7 +959,7 @@
   }
 
   async function attachLocalPath(filePath) {
-    const name = filePath.split("/").filter(Boolean).pop() || "file";
+    const name = filePath.split("/").filter(Boolean).pop() || "arquivo";
     const pending = {
       file: { name },
       previewUrl: null,
@@ -881,7 +979,7 @@
       const json = await res.json().catch(() => null);
       const data = json?.data ?? json;
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-      if (!data?.path || !data?.name) throw new Error("Invalid attachment response");
+      if (!data?.path || !data?.name) throw new Error("Resposta de anexo inválida");
 
       attachments = attachments.map((attachment, i) =>
         i === idx
@@ -903,6 +1001,7 @@
   }
 
   async function handlePaste(e) {
+    if (textOnly) return;
     const items = e.clipboardData?.items;
     if (!items) return;
 
@@ -954,6 +1053,7 @@
 
   function handleDragOver(e) {
     e.preventDefault();
+    if (textOnly) return;
     isDragging = true;
   }
 
@@ -967,6 +1067,7 @@
 
   async function handleDrop(e) {
     e.preventDefault();
+    if (textOnly) return;
     isDragging = false;
     uploadError = "";
 
@@ -1049,6 +1150,7 @@
   }
 
   function onSend() {
+    if (composerDisabled) return;
     // `loading` não bloqueia mais: enviar durante a resposta enfileira a
     // mensagem no servidor (input não-bloqueante, estilo Claude)
     if (!value.trim() && attachments.length === 0) return;
@@ -1082,6 +1184,24 @@
   }
 
   function onKeydown(e) {
+    if (e.isComposing || completionComposing) return;
+    if (e.key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
+      nextSuggestion && suggestionsFor === value && e.currentTarget.selectionStart === value.length &&
+      e.currentTarget.selectionEnd === value.length) {
+      e.preventDefault();
+      const leadingSpace = value.slice(0, value.length - value.trimStart().length);
+      value = nextSuggestion.insert == null ? value + nextSuggestion.next : leadingSpace + nextSuggestion.insert;
+      tick().then(() => {
+        inputEl?.setSelectionRange(value.length, value.length);
+        resize();
+      });
+      return;
+    }
+    if (e.key === "Escape") {
+      dismissedPrefix = value;
+      suggestionRequest?.abort();
+      bothSuggestions = [];
+    }
     // No mobile, o teclado virtual usa Enter para continuar escrevendo.
     // O envio permanece uma ação explícita no botão para evitar mensagens
     // acidentais; no desktop, preservamos o atalho existente.
@@ -1147,12 +1267,12 @@
 
   // Grava somente depois da hidratação, nunca durante SSR.
   $: if (optionsHydrated) saveInputBarOptions({
-    moeEnabled, reasoningMode, approximation, locationApproximate, pinsTab, model: modelOverride,
+    moeEnabled, reasoningMode, approximation, locationApproximate, pinsTab,
   });
 
   // ---- Reatividade ----
   $: hasUploading = attachments.some((a) => a.uploading);
-  $: canSend = (value.trim() || attachments.length > 0) && !hasUploading;
+  $: canSend = !composerDisabled && (value.trim() || attachments.length > 0) && !hasUploading;
 
   $: modelOption = modelOptions.find((entry) => entry.id === modelOverride);
   $: modelLabel = modelOption?.label ?? modelOverride;
@@ -1179,6 +1299,9 @@
 
   // Até três ações em destaque, mais o botão de ferramentas.
   let rowEl;
+  $: availablePinnedActions = $actionEntries
+    .filter(entry => entry.native !== "voice" || androidDevice)
+    .slice(0, Math.min(DEFAULT_MAX_PINNED, Math.max(0, $maxPinned)));
 </script>
 
 <svelte:window
@@ -1193,7 +1316,7 @@
   <div
     class="ib-shell"
     role="group"
-    aria-label="Command field"
+    aria-label="Campo de comando"
     class:dragging={isDragging}
     on:dragover={handleDragOver}
     on:dragleave={handleDragLeave}
@@ -1201,7 +1324,7 @@
   >
     {#if isDragging}
       <div transition:fade={{ duration: 150 }} class="ib-drop">
-        <span>Drop files here</span>
+        <span>Solte os arquivos aqui</span>
       </div>
     {/if}
 
@@ -1265,7 +1388,7 @@
             {:else}
               <img src={attr.previewUrl} alt="upload" />
             {/if}
-            <button class="att-x press" on:click={() => removeAttachment(i)} aria-label="Remove attachment"
+            <button class="att-x press" on:click={() => removeAttachment(i)} aria-label="Remover anexo"
               >×</button
             >
           </div>
@@ -1284,22 +1407,41 @@
       </div>
     {/if}
 
-    <textarea
-      bind:this={inputEl}
-      bind:value
-      on:keydown={onKeydown}
-      on:input={resize}
-      on:paste={handlePaste}
-      placeholder={loading ? "Responding… type to queue" : initial ? "Where do we start?" : "Send a command…"}
-      rows="1"
-    ></textarea>
+    <div class="ib-text-entry">
+      {#if nextSuggestion}
+        <div class="ib-preview" aria-hidden="true">
+          <div class="ib-preview-text" style:transform={"translateY(" + -completionScroll + "px)"}><span>{value}</span>{nextSuggestion.next}</div>
+        </div>
+      {/if}
+      <textarea
+        bind:this={inputEl}
+        bind:value
+        on:keydown={onKeydown}
+        on:input={resize}
+        on:input={updateCompletionCursor}
+        on:focus={updateCompletionCursor}
+        on:blur={() => completionAtEnd = false}
+        on:click={updateCompletionCursor}
+        on:keyup={updateCompletionCursor}
+        on:select={updateCompletionCursor}
+        on:scroll={updateCompletionCursor}
+        on:compositionstart={() => completionComposing = true}
+        on:compositionend={finishComposition}
+        on:paste={handlePaste}
+        disabled={composerDisabled}
+        aria-label={placeholder || undefined}
+        placeholder={placeholder || (loading ? "Respondendo… digite para enfileirar" : initial ? "Where do we start?" : "Send a command…")}
+        rows="1"
+      ></textarea>
+    </div>
 
     <div class="ib-row" bind:this={rowEl}>
+      {#if !textOnly}
       <!-- AÇÕES (verbo: fazem algo agora).
            Nativas e de pacote saem do MESMO registry — ver
            lib/inputbar_bootstrap.js. As primeiras ficam em destaque; o resto
            cai na caixa ao lado, junto do editor. -->
-      {#each $pinnedActions.filter((entry) => entry.native !== "voice" || androidDevice) as entry (entry.id)}
+      {#each availablePinnedActions as entry (entry.id)}
         <button
           class="iconbtn press tt"
           class:recording={entry.native === "voice" && recording}
@@ -1549,6 +1691,11 @@
         </div>
       {/if}
 
+      {:else if specMode}
+        <button type="button" class="iconbtn press active" aria-pressed="true" aria-label="Desativar Engineer" title="Desativar Engineer" on:click={() => dispatch("exit-spec")}>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h2"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg>
+        </button>
+      {/if}
       <div class="ib-spacer"></div>
 
       <!-- ESTADO (adjetivo: muda COMO a próxima mensagem é processada).
@@ -1557,7 +1704,7 @@
            controle agora aparece no próprio chip, e a lista sai do registry,
            então um pacote consegue acrescentar um controle aqui. -->
       <!-- Todos os controles permanecem disponíveis, sem ativação separada. -->
-      {#if allStates.length}
+      {#if (!textOnly || specMode) && allStates.length}
         <div class="ib-state">
           <button
             class="textbtn press state-trigger"
@@ -1573,7 +1720,7 @@
             {#if modelInlineLabel}<span class="selection-inline" title={modelFullLabel}>{modelInlineLabel}</span>{/if}
           </button>
 
-          {#if optionsHydrated && stateOpen}
+          {#if (optionsHydrated || specMode) && stateOpen}
             <!-- A camada modal só pode existir enquanto a gaveta estiver
                  aberta. Alguns Android WebViews continuavam pintando o
                  backdrop de um nó portaled com `hidden`, deixando a Shell
@@ -1624,6 +1771,7 @@
                     on:click={() => {
                       const next = openSection === entry.id ? null : entry.id;
                       openSection = next;
+                      if (next === "native:specialist") fetchActivationInfo();
                       // Abrir a lista de modelos recarrega o catálogo: fontes
                       // dinâmicas (modelos baixados no ollama local) mudam por
                       // fora da sessão, e o fetch inicial só roda na troca de
@@ -1656,17 +1804,29 @@
 
                   {#if entry.native === "model"}
                     <ModelSelector selected={modelOverride} saving={modelSaving} options={visibleModelOptions(modelOptions)} onSelect={selectModel} />
-                    <p class="box-note">Auto chooses a compatible model; a pinned model must still meet this turn's requirements.</p>
+                    <p class="box-note">Auto escolhe o modelo compatível; um modelo fixado ainda precisa atender aos requisitos deste turno.</p>
                   {:else if entry.native === "specialist"}
-                    <SpecialistSelector selected={specialist} saving={specialistSaving} options={specialistOptions} onSelect={selectSpecialist} />
-                    <p class="box-note">
-                      {#if specialist !== "none"}
-                        Pinned: every turn in this session goes through <strong>{specialistLabel}</strong> — its
-                        prompt, tool allowlist and model (when set) win over the session's own Model pick.
+                    <div class="activation-summary" aria-live="polite">
+                      <strong>Ativação de especialistas</strong>
+                      {#if activationStatus === "loading"}
+                        <span>Carregando configuração…</span>
+                      {:else if activationStatus === "error"}
+                        <span>Não foi possível ler a configuração de ativação.</span>
+                        <button type="button" on:click={fetchActivationInfo}>Tentar novamente</button>
                       {:else}
-                        None: normal session, no specialist prompt or tool restriction.
+                        <span class="activation-mode">{activationModes[activationInfo.settings.mode].label}</span>
+                        <span>{activationModes[activationInfo.settings.mode].description}</span>
+                        {#if activationInfo.settings.mode !== "prompt"}
+                          <span>Perfis adicionais configurados: {activationInfo.settings.profileIds.map(id => activationInfo.profiles?.find(profile => profile.id === id)?.name || id).join(", ") || "nenhum"}. Os perfis disponíveis para cada turno dependem das ferramentas permitidas.</span>
+                        {/if}
+                        <span>Altere o modo e os perfis em Settings → Ativação de especialistas.</span>
                       {/if}
-                    </p>
+                    </div>
+                    <details class="session-specialist" open={activationInfo?.settings?.mode === "prompt"}>
+                      <summary>Especialista fixado na sessão · {specialistLabel}</summary>
+                      <p class="box-note">No modo No prompt, o perfil fixado orienta o Agent. Nos modos de consulta, ele não determina a seleção automática nos turnos comuns.</p>
+                      <SpecialistSelector selected={specialist} saving={specialistSaving} options={specialistOptions} onSelect={selectSpecialist} />
+                    </details>
                   {:else if entry.renderer === "schema"}
                     {#if openSection === entry.id}
                       {#if schemaError}<p class="box-note" role="alert">{schemaError}</p>
@@ -1694,18 +1854,19 @@
         </div>
       {/if}
 
-      {#if loading}
-        <button class="iconbtn press tt" data-tt="Stop generation" aria-label="Stop generation" on:click={onStop}>
+      {#if loading && (!textOnly || specMode)}
+        <button class="iconbtn press tt" data-tt={specMode ? "Cancelar especificação" : "Stop generation"} aria-label={specMode ? "Cancelar especificação" : "Stop generation"} on:click={onStop}>
           <svg viewBox="0 0 18 18" fill="currentColor" width="12" height="12">
             <rect x="3" y="3" width="12" height="12" rx="2" />
           </svg>
         </button>
       {/if}
 
+      {#if !specMode || !loading}
       <button
         class="send press tt"
-        data-tt={loading ? "Send now (queues the message)" : "Send"}
-        aria-label="Send"
+        data-tt={loading ? "Enviar agora (entra na fila)" : sendLabel}
+        aria-label={sendLabel}
         on:click={onSend}
         disabled={!canSend}
       >
@@ -1719,11 +1880,12 @@
           />
         </svg>
       </button>
+      {/if}
     </div>
   </div>
 
-  {#if summaryOptions.length}
-    <div class="selection-footer" title={selectionDescription} aria-label="Selected options">
+  {#if !textOnly && summaryOptions.length}
+    <div class="selection-footer" title={selectionDescription} aria-label="Opções selecionadas">
       <span class="selection-tag"><span class="selection-value">{selectionSummary}</span></span>
     </div>
   {/if}
@@ -1765,6 +1927,13 @@
 </div>
 
 <style>
+  .activation-summary { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-md, 8px); color: var(--tk-muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+  .activation-summary strong, .activation-mode { color: var(--tk-text); }
+  .activation-mode { font-weight: 700; }
+  .activation-summary button { justify-self: start; color: var(--tk-text); background: var(--tk-surface-2); border: 1px solid var(--tk-border); border-radius: var(--tk-radius-md, 8px); padding: 6px 10px; cursor: pointer; }
+  .session-specialist { margin-top: 10px; }
+  .session-specialist summary { cursor: pointer; color: var(--tk-text); font-size: 12px; overflow-wrap: anywhere; }
+
   .inputbar-drawer-layer[hidden] { display: none; }
   .ib-state { min-width: 0; max-width: 48%; }
   .state-trigger { min-width: 0; max-width: 100%; }
@@ -1811,7 +1980,8 @@
   .ib-wrap.initial {
     max-width: 845px;
   }
-  .ib-wrap.initial .ib-shell textarea {
+  .ib-wrap.initial .ib-shell textarea,
+  .ib-wrap.initial .ib-preview-text {
     min-height: 51px;
     padding-top: 15px;
     font-size: 15px;
@@ -1822,7 +1992,7 @@
   .ib-shell {
     position: relative;
     background: var(--raised);
-    border: 1px solid var(--hair-1);
+    border: 1px solid transparent;
     border-radius: var(--r-lg);
     box-shadow: var(--shadow-soft);
     transition:
@@ -1834,7 +2004,6 @@
     box-shadow: var(--shadow-soft-hover);
   }
   .ib-shell:focus-within {
-    border-color: var(--hair-2);
     box-shadow: var(--shadow-soft-hover);
     transform: translateY(-2px);
   }
@@ -1856,7 +2025,8 @@
     color: var(--ink-2);
   }
 
-  .ib-shell textarea {
+  .ib-shell textarea,
+  .ib-preview-text {
     width: 100%;
     resize: none;
     border: none;
@@ -1871,6 +2041,30 @@
     max-height: 220px;
     display: block;
     box-sizing: border-box;
+  }
+  :global(html[data-thinkiac-theme]) .ib-shell textarea:focus-visible {
+    outline: none;
+  }
+  .ib-text-entry {
+    position: relative;
+  }
+  .ib-preview {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .ib-preview-text {
+    color: var(--tk-muted);
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+  }
+  .ib-preview-text span {
+    visibility: hidden;
+  }
+  .ib-text-entry textarea {
+    position: relative;
+    overflow-wrap: break-word;
   }
   .ib-shell textarea::placeholder {
     color: var(--ink-3);

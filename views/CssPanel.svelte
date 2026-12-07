@@ -39,7 +39,7 @@
   }
 
   const sections = [
-    { id: 'spacing',    label: 'Spacing' },
+    { id: 'spacing',    label: 'Espaço' },
     { id: 'size',       label: 'Tamanho' },
     { id: 'typography', label: 'Texto' },
     { id: 'background', label: 'Fundo' },
@@ -72,7 +72,7 @@
 </script>
 
 {#if open && element}
-<div class="panel" role="complementary" aria-label="Style editor">
+<div class="panel" role="complementary" aria-label="Editor de estilos">
 
   <!-- Element tag badge -->
   <div class="panel-header">
@@ -117,13 +117,13 @@
           </div>
         </div>
         <div class="row mt-2">
-          <label class="lbl">Uniform margin</label>
+          <label class="lbl">Margem uniforme</label>
           <input type="number" class="inp sm" placeholder="px" on:change={e => {
             ['margin-top','margin-right','margin-bottom','margin-left'].forEach(p => applyPx(p, e.target.value));
           }}/>
         </div>
         <div class="row mt-1">
-          <label class="lbl">Uniform padding</label>
+          <label class="lbl">Padding uniforme</label>
           <input type="number" class="inp sm" placeholder="px" on:change={e => {
             ['padding-top','padding-right','padding-bottom','padding-left'].forEach(p => applyPx(p, e.target.value));
           }}/>
@@ -135,23 +135,23 @@
     {#if activeSection === 'size'}
       <div class="fields">
         <div class="field-row">
-          <label>Width</label>
+          <label>Largura</label>
           <input type="text" class="inp" value={val('width')} on:change={e => apply('width', e.target.value)} placeholder="auto"/>
         </div>
         <div class="field-row">
-          <label>Height</label>
+          <label>Altura</label>
           <input type="text" class="inp" value={val('height')} on:change={e => apply('height', e.target.value)} placeholder="auto"/>
         </div>
         <div class="field-row">
-          <label>Min. width</label>
+          <label>Mín. largura</label>
           <input type="text" class="inp" value={val('min-width')} on:change={e => apply('min-width', e.target.value)} placeholder="0"/>
         </div>
         <div class="field-row">
-          <label>Min. height</label>
+          <label>Mín. altura</label>
           <input type="text" class="inp" value={val('min-height')} on:change={e => apply('min-height', e.target.value)} placeholder="0"/>
         </div>
         <div class="field-row">
-          <label>Max. width</label>
+          <label>Máx. largura</label>
           <input type="text" class="inp" value={val('max-width')} on:change={e => apply('max-width', e.target.value)} placeholder="none"/>
         </div>
         <div class="field-row">
@@ -163,7 +163,7 @@
           </select>
         </div>
         <div class="field-row">
-          <label>Opacity</label>
+          <label>Opacidade</label>
           <input type="range" min="0" max="1" step="0.01" value={parseFloat(val('opacity')) || 1}
             on:input={e => apply('opacity', e.target.value)}/>
           <span class="val-badge">{Math.round((parseFloat(val('opacity')) || 1) * 100)}%</span>
@@ -181,13 +181,13 @@
           <span class="val-badge mono">{shortColor(val('color'))}</span>
         </div>
         <div class="field-row">
-          <label>Size</label>
+          <label>Tamanho</label>
           <input type="number" class="inp sm" value={numVal('font-size')}
             on:change={e => applyPx('font-size', e.target.value)}/>
           <span class="unit">px</span>
         </div>
         <div class="field-row">
-          <label>Weight</label>
+          <label>Peso</label>
           <select class="sel" on:change={e => apply('font-weight', e.target.value)}>
             {#each [100,200,300,400,500,600,700,800,900] as w}
               <option value={w} selected={parseInt(val('font-weight')) === w}>{w}</option>
@@ -195,7 +195,7 @@
           </select>
         </div>
         <div class="field-row">
-          <label>Family</label>
+          <label>Família</label>
           <select class="sel" on:change={e => apply('font-family', e.target.value)}>
             {#each fonts as f}
               <option value={f} selected={val('font-family').includes(f.split(',')[0])}>{f}</option>
@@ -214,7 +214,7 @@
           <span class="unit">px</span>
         </div>
         <div class="field-row">
-          <label>Alignment</label>
+          <label>Alinhamento</label>
           <div class="btn-group">
             {#each textAligns as a}
               <button class="tog {val('text-align') === a ? 'on' : ''}" on:click={() => apply('text-align', a)} title={a}>
@@ -224,7 +224,7 @@
           </div>
         </div>
         <div class="field-row">
-          <label>Decoration</label>
+          <label>Decoração</label>
           <select class="sel" on:change={e => apply('text-decoration', e.target.value)}>
             {#each ['none','underline','line-through','overline'] as d}
               <option value={d} selected={val('text-decoration').includes(d)}>{d}</option>
@@ -238,7 +238,7 @@
     {#if activeSection === 'background'}
       <div class="fields">
         <div class="field-row">
-          <label>Background color</label>
+          <label>Cor de fundo</label>
           <input type="color" class="inp color" value={shortColor(val('background-color'))}
             on:input={e => apply('background-color', e.target.value)}/>
           <span class="val-badge mono">{shortColor(val('background-color'))}</span>
@@ -247,7 +247,7 @@
           <label>Background</label>
           <input type="text" class="inp" value={val('background')}
             on:change={e => apply('background', e.target.value)}
-            placeholder="url(...) / gradient / color"/>
+            placeholder="url(...) / gradient / cor"/>
         </div>
         <div class="field-row">
           <label>Box shadow</label>
@@ -276,24 +276,24 @@
           <span class="unit">px</span>
         </div>
         <div class="field-row">
-          <label>Border</label>
+          <label>Borda</label>
           <input type="text" class="inp" value={val('border')}
             on:change={e => apply('border', e.target.value)}
             placeholder="1px solid #000"/>
         </div>
         <div class="field-row">
-          <label>Border color</label>
+          <label>Cor da borda</label>
           <input type="color" class="inp color" value={shortColor(val('border-color') || '#000000')}
             on:input={e => apply('border-color', e.target.value)}/>
         </div>
         <div class="field-row">
-          <label>Thickness</label>
+          <label>Espessura</label>
           <input type="number" class="inp sm" value={numVal('border-width')}
             on:change={e => applyPx('border-width', e.target.value)}/>
           <span class="unit">px</span>
         </div>
         <div class="field-row">
-          <label>Style</label>
+          <label>Estilo</label>
           <select class="sel" on:change={e => apply('border-style', e.target.value)}>
             {#each ['none','solid','dashed','dotted','double','groove','ridge'] as s}
               <option value={s} selected={val('border-style') === s}>{s}</option>
@@ -346,7 +346,7 @@
         {#if val('display') === 'flex'}
           <div class="section-divider">Flex</div>
           <div class="field-row">
-            <label>Direction</label>
+            <label>Direção</label>
             <select class="sel" on:change={e => apply('flex-direction', e.target.value)}>
               {#each flexDir as d}
                 <option value={d} selected={val('flex-direction') === d}>{d}</option>
@@ -387,13 +387,13 @@
         {#if val('display') === 'grid'}
           <div class="section-divider">Grid</div>
           <div class="field-row">
-            <label>Columns</label>
+            <label>Colunas</label>
             <input type="text" class="inp" value={val('grid-template-columns')}
               on:change={e => apply('grid-template-columns', e.target.value)}
               placeholder="repeat(3, 1fr)"/>
           </div>
           <div class="field-row">
-            <label>Rows</label>
+            <label>Linhas</label>
             <input type="text" class="inp" value={val('grid-template-rows')}
               on:change={e => apply('grid-template-rows', e.target.value)}
               placeholder="auto"/>
@@ -425,7 +425,7 @@
 
   <!-- Inline style raw editor -->
   <div class="raw-section">
-    <span class="raw-label">Inline style</span>
+    <span class="raw-label">Style inline</span>
     <textarea class="raw-input" rows="3"
       value={element.inline || ''}
       on:change={e => {

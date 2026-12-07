@@ -23,7 +23,7 @@ function loadSharp() {
     try {
       sharpMod = require('sharp');
     } catch {
-      console.warn('[shell] sharp is unavailable — raster icons are served without resizing.');
+      console.warn('[shell] sharp indisponível — ícones raster servidos sem redimensionar.');
     }
   }
   return sharpMod;
@@ -376,7 +376,7 @@ async function getImageIcon(pkgPath, customPath = null) {
 
         return `data:${mimeType};base64,${buffer.toString('base64')}`;
       } catch (err) {
-        console.error(`Failed to process icon at ${iconPath}:`, err);
+        console.error(`Erro ao processar ├¡cone em ${iconPath}:`, err);
         // Se falhar no customPath, talvez voc├¬ queira continuar tentando os padr├Áes
         if (customPath && iconPath === path.resolve(pkgPath, customPath)) continue;
         return null;
@@ -419,7 +419,7 @@ async function getSvgIcon(pkgPath, customPath, colored) {
     if (colored !== false) raw = recolorSvgToCurrentColor(raw);
     return raw;
   } catch (err) {
-    console.error(`Failed to process SVG at ${iconPath}:`, err);
+    console.error(`Erro ao processar SVG em ${iconPath}:`, err);
     return null;
   }
 }
@@ -486,13 +486,14 @@ function getPackageViews() {
       try {
         pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8'));
       } catch (error) {
+        // Viewless packages used to be skipped without reading the manifest.
         if (!hasViews) return;
         throw error;
       }
-      const manifest = pkgJson.manifest || {};
+      const manifest = pkgJson?.manifest || {};
       if (manifest.hidden === true || (process.env.TENANT_ID && manifest.tenantHidden === true)) return;
-      const pkgName = pkgJson.name || pkgDir;
-      if (!hasViews && manifest.inputbar?.renderer !== 'schema') return;
+      const pkgName = pkgJson?.name || pkgDir;
+      if (!hasViews && manifest.inputbar?.view !== false && manifest.inputbar?.renderer !== 'schema') return;
 
       // A existência de um componente em `views/` não é uma declaração de
       // aplicativo. Widgets, editores auxiliares e previews também vivem ali
@@ -630,7 +631,7 @@ function getPackageAvailability(names = []) {
   return available;
 }
 
-async function getActiveApps(_currentUrl = '', mobileAppId = '', options = {}) {
+async function getActiveApps(currentUrl = process.env.APP_URL || '', mobileAppId = '', options = {}) {
   /**
   * @register_hook aura:apps:list
   */
@@ -652,8 +653,9 @@ async function getActiveApps(_currentUrl = '', mobileAppId = '', options = {}) {
       ? resolveIcon(pkg.fullPath, iconDark, coloredSvg)
       : Promise.resolve(null);
 
+    // Ações por evento são contribuições do compositor e podem vir de pacotes sem views.
     const bar = manifest.inputbar;
-    if (bar?.id && bar.renderer === 'schema') {
+    if (bar?.id && (bar.renderer === "schema" || (bar.view === false && bar.event))) {
       nativeAppsPromises.push((async () => {
         const [icon, iconDark] = await Promise.all([iconPromise, iconDarkPromise]);
         return {
@@ -722,11 +724,7 @@ async function getActiveApps(_currentUrl = '', mobileAppId = '', options = {}) {
       nativeAppsPromises.push((async () => {
         const [icon, iconDark] = await Promise.all([iconPromise, iconDarkPromise]);
         const appObj = {
-          // Views are same-origin applications.  Publishing a relative route
-          // makes the launcher follow the origin actually used by the
-          // browser (beta, localhost, a preview port, etc.) instead of the
-          // deployment-time APP_URL inherited by the process.
-          id: `external:${viewPath}`,
+          id: `external:${currentUrl}${viewPath}`,
           // Identificador estável do pacote. `name` é apenas o rótulo da
           // view e pode ser, por exemplo, "Ntfy - Widget"; registries que
           // precisam montar uma rota não podem usá-lo como segmento de URL.
@@ -752,7 +750,7 @@ async function getActiveApps(_currentUrl = '', mobileAppId = '', options = {}) {
           name: finalName,
           description: pkg.package.description || `Native View: ${formattedPkgName}`,
           native: true,
-          url: viewPath,
+          url: `${currentUrl}${viewPath}`,
           default: pkg.views.includes(viewPath) && ['index', 'home'].includes(viewName.toLowerCase()),
           // `manifest.mobile: false` mantém uma view no catálogo geral, mas
           // permite que launchers móveis não a ofereçam como destino.
@@ -876,7 +874,7 @@ async function getActiveApps(_currentUrl = '', mobileAppId = '', options = {}) {
           const wantsView = barCfg.view && barCfg.view !== true ? String(barCfg.view).toLowerCase() : null;
           const isDefaultView = ['index', 'home'].includes(viewName.toLowerCase());
           const matchesView = wantsView ? viewName.toLowerCase() === wantsView : isDefaultView;
-          if (matchesView) appObj.inputbar = barCfg;
+          if (matchesView && (barCfg.view !== false || !barCfg.event)) appObj.inputbar = barCfg;
         }
         if (manifest.composerSlot) {
           const slotCfg = manifest.composerSlot;

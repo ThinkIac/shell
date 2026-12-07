@@ -1,4 +1,5 @@
 <script>
+  import { openWindowOnCtrlClick } from './lib/window-click.js';
   import { createEventDispatcher, onMount } from 'svelte';
   import { api } from './api';
   import SlateIcon from './components/SlateIcon.svelte';
@@ -43,9 +44,12 @@
   onMount(loadSessions);
 
   function selectApp(id) { dispatch('selectApp', id); }
-  function selectCard(event, id) {
+  function activateCard(event, app) {
+    if (!openWindowOnCtrlClick(event, 'app', app.id, app.name, app.url)) selectApp(app.id);
+  }
+  function selectCard(event, app) {
     if (event.timeStamp <= suppressClickUntil) return;
-    selectApp(id);
+    activateCard(event, app);
   }
   function closeApp(e, id) { e.stopPropagation(); dispatch('closeApp', id); }
   function requestCloseAllApps() { closeAllConfirmOpen = true; }
@@ -87,7 +91,7 @@
     if (!pointerStart || event.pointerId !== pointerStart.pointerId) return;
     if (!draggingId && Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 10) clearLongPress();
   }
-  function pointerEnd(event) {
+  function pointerEnd(event, app) {
     if (!pointerStart || event.pointerId !== pointerStart.pointerId) return;
     clearLongPress();
     const dx = event.clientX - pointerStart.x;
@@ -100,6 +104,8 @@
     } else if (Math.abs(dx) > 48) {
       changePage(dx < 0 ? 1 : -1);
       suppressClickUntil = performance.now() + 550;
+    } else if (event.ctrlKey && Math.hypot(dx, event.clientY - pointerStart.y) > 10) {
+      suppressClickUntil = performance.now() + 550;
     } else {
       // Do not rely exclusively on the synthetic click produced after pointer
       // capture. Some embedded/mobile browsers cancel that click after a card
@@ -107,13 +113,16 @@
       // restore an existing package tab. A stationary pointer release is the
       // activation itself. Ignore only its immediate follow-up click, so a
       // later genuine tap is never swallowed if that synthetic click is lost.
-      selectApp(pointerStart.id);
+      activateCard(event, app);
       suppressClickUntil = performance.now() + 550;
     }
     pointerStart = null;
   }
   function pointerCancel(event) {
     if (!pointerStart || event.pointerId !== pointerStart.pointerId) return;
+    resetPointer();
+  }
+  function resetPointer() {
     clearLongPress();
     draggingId = null;
     pointerStart = null;
@@ -133,8 +142,8 @@
       const now = new Date();
       const diff = now - d;
       if (diff < 60_000) return 'agora';
-      if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-      if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+      if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m atrás`;
+      if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h atrás`;
       return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
     } catch { return ''; }
   }
@@ -185,10 +194,10 @@
             class="window-card"
             class:dragging={draggingId === app.id}
             data-tab-id={app.id}
-            on:click={(event) => selectCard(event, app.id)}
+            on:click={(event) => selectCard(event, app)}
             on:pointerdown={(event) => pointerDown(event, app.id)}
             on:pointermove={pointerMove}
-            on:pointerup={pointerEnd}
+            on:pointerup={(event) => pointerEnd(event, app)}
             on:pointercancel={pointerCancel}
             role="button"
             tabindex="0"
@@ -207,7 +216,7 @@
               class="window-close"
               on:pointerdown|stopPropagation
               on:click={(e) => closeApp(e, app.id)}
-              aria-label="Close {app.name}"
+              aria-label="Fechar {app.name}"
             >
               <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" width="9" height="9">
                 <line x1="2" y1="2" x2="10" y2="10"/><line x1="10" y1="2" x2="2" y2="10"/>
@@ -221,14 +230,14 @@
       </div>
       <div class="windows-footer">
         {#if pageCount > 1}
-          <div class="pagination" aria-label="Open apps pagination">
-            <button class="page-button" on:click={() => changePage(-1)} disabled={page === 0} aria-label="Previous page">‹</button>
+          <div class="pagination" aria-label="Paginação dos apps abertos">
+            <button class="page-button" on:click={() => changePage(-1)} disabled={page === 0} aria-label="Página anterior">‹</button>
             <span class="page-status">{page + 1} / {pageCount}</span>
-            <button class="page-button" on:click={() => changePage(1)} disabled={page === pageCount - 1} aria-label="Next page">›</button>
+            <button class="page-button" on:click={() => changePage(1)} disabled={page === pageCount - 1} aria-label="Próxima página">›</button>
           </div>
         {:else}<span></span>{/if}
         {#if closeAllConfirmOpen}
-          <div class="close-all-inline" role="group" aria-label="Confirm closing all apps">
+          <div class="close-all-inline" role="group" aria-label="Confirmar fechamento de todos os apps">
             <button type="button" class="close-all-inline-confirm" on:click={confirmCloseAllApps}>Confirm</button>
             <button type="button" class="close-all-inline-cancel" on:click={cancelCloseAllApps}>Cancel</button>
           </div>

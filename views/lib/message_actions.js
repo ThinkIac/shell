@@ -2,10 +2,10 @@ import { writable } from 'svelte/store'
 import { api } from '../api.js'
 
 export const nativeMessageActions = Object.freeze([
-  { id: 'native:copy', kind: 'copy', label: 'Copy response', roles: ['assistant'], order: 10 },
+  { id: 'native:copy', kind: 'copy', label: 'Copiar resposta', roles: ['assistant'], order: 10 },
   { id: 'native:speak', kind: 'audio', native: true, label: 'Ouvir no aparelho', roles: ['assistant'], order: 15 },
-  { id: 'native:like', kind: 'like', label: 'Helpful response', roles: ['assistant'], order: 20 },
-  { id: 'native:dislike', kind: 'dislike', label: 'This response was not helpful', roles: ['assistant'], order: 30 },
+  { id: 'native:like', kind: 'like', label: 'Resposta útil', roles: ['assistant'], order: 20 },
+  { id: 'native:dislike', kind: 'dislike', label: 'Esta resposta não ajudou', roles: ['assistant'], order: 30 },
 ])
 
 export function normalizePackageActions(app) {

@@ -30,7 +30,7 @@ function migrateLegacyState() {
         if (!legacyKey) return;
         localStorage.setItem(STATE_KEY, localStorage.getItem(legacyKey));
     } catch (e) {
-        console.warn("❌ Failed to migrate legacy Agent state:", e);
+        console.warn("❌ Falha ao migrar estado legado do Agent:", e);
     }
 }
 
@@ -115,7 +115,7 @@ export function restoreSessionState(scope = null, storage = localStorage) {
             return JSON.parse(saved);
         }
     } catch (e) {
-        console.warn("❌ Failed to restore Agent state:", e);
+        console.warn("❌ Falha ao restaurar estado do Agent:", e);
     }
     return null;
 }
@@ -125,6 +125,6 @@ export function clearSessionState(scope = null, storage = localStorage) {
         storage.removeItem(shellStateKey(scope));
         if (shellStateKey(scope) === STATE_KEY) LEGACY_STATE_KEYS.forEach((key) => storage.removeItem(key));
     } catch (e) {
-        console.warn("❌ Failed to clear Agent state:", e);
+        console.warn("❌ Falha ao limpar estado do Agent:", e);
     }
 }

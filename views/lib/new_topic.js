@@ -3,7 +3,7 @@ export function createNewTopicWorkspace(sessionId, workspace = {}) {
     return {
         tabs: [
             ...tabs,
-            { sessionId, name: "New Mission", pinned: false },
+            { sessionId, name: "Nova Missão", pinned: false },
         ],
         appTabs: Array.isArray(workspace.appTabs) ? workspace.appTabs : [],
         activeTab: sessionId,

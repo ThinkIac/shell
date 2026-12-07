@@ -22,7 +22,7 @@
         expanded = false;
         if (activity.targetSessionId) dispatch('openSession', activity.targetSessionId);
     }
-    function stateLabel(state) { return ({ running: 'in progress', waiting: 'waiting', success: 'completed', error: 'failed', cancelled: 'cancelled' })[state] || state; }
+    function stateLabel(state) { return ({ running: 'em andamento', waiting: 'aguardando', success: 'concluído', error: 'falhou', cancelled: 'cancelado' })[state] || state; }
     $: active = activities.filter((a) => !['success', 'error', 'cancelled'].includes(a.state));
     $: completed = activities.filter((a) => ['success', 'error', 'cancelled'].includes(a.state));
     $: headline = active.length ? `${active.length} ${active.length === 1 ? 'atividade em andamento' : 'atividades em andamento'}` : `${completed.length} resultado${completed.length === 1 ? '' : 's'} recente${completed.length === 1 ? '' : 's'}`;

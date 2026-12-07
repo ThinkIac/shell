@@ -68,7 +68,7 @@
 
             if (!res.ok || data.error) {
                 state = "error";
-                errorMsg = data.detail || data.error || "Failed to render D2";
+                errorMsg = data.detail || data.error || "Erro ao renderizar D2";
                 return;
             }
 
@@ -81,7 +81,7 @@
         } catch (e) {
             if (e.name === "AbortError" || currentRenderId !== renderId) return;
             state = "error";
-            errorMsg = e.message || "Communication with the server failed";
+            errorMsg = e.message || "Falha na comunicação com o servidor";
         }
     }
 
@@ -175,7 +175,7 @@
     {#if state === "loading"}
         <div class="d2-status">
             <div class="d2-spinner"></div>
-            <span class="d2-status-label">Rendering D2 diagram…</span>
+            <span class="d2-status-label">Renderizando diagrama D2…</span>
         </div>
     {:else if state === "error"}
         <div class="d2-status error">
@@ -184,7 +184,7 @@
                 <path d="M8 4.5v4M8 11v.01" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
             </svg>
             <div class="d2-error-body">
-                <span class="d2-error-title">D2 diagram error</span>
+                <span class="d2-error-title">Erro no diagrama D2</span>
                 <code class="d2-error-msg">{errorMsg}</code>
             </div>
         </div>

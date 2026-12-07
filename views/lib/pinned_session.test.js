@@ -43,7 +43,7 @@ test('o placeholder abre a default a pedido', () => {
   assert.equal(placeholder.id, 'default');
   assert.equal(placeholder.kind, 'default');
   assert.equal(placeholder.pinned, true);
-  assert.equal(placeholder.title, 'Sessão default');
+  assert.equal(placeholder.title, null);
   assert.equal(placeholder.placeholder, true);
   assert.equal(isDefaultSession(placeholder), true);
 });

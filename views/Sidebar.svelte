@@ -313,7 +313,7 @@
             </button>
             <!-- Desktop/Shell shortcuts reserved for a future navigation revision. -->
             {#if nativeApp}
-                <button class="hdr-btn" on:click={returnToModeChoice} aria-label="Return to mode selection" title="Return to mode selection">
+                <button class="hdr-btn" on:click={returnToModeChoice} aria-label="Voltar à escolha de modo" title="Voltar à escolha de modo">
                     <svg viewBox="0 0 16 16" fill="none" width="16" height="16" aria-hidden="true"><path d="M8 2.25H3.5a1 1 0 00-1 1v9.5a1 1 0 001 1H8M8.5 5l3 3-3 3M11.25 8H5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>
             {/if}
@@ -381,7 +381,7 @@
             </button>
             <!-- Desktop/Shell shortcuts reserved for a future navigation revision. -->
             {#if nativeApp}
-                <button class="hdr-btn" on:click={returnToModeChoice} aria-label="Return to mode selection" title="Return to mode selection">
+                <button class="hdr-btn" on:click={returnToModeChoice} aria-label="Voltar à escolha de modo" title="Voltar à escolha de modo">
                     <svg viewBox="0 0 16 16" fill="none" width="16" height="16" aria-hidden="true"><path d="M8 2.25H3.5a1 1 0 00-1 1v9.5a1 1 0 001 1H8M8.5 5l3 3-3 3M11.25 8H5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>
             {/if}
@@ -456,7 +456,7 @@
                 </button>
                 <!-- Desktop/Shell shortcuts reserved for a future navigation revision. -->
                 {#if nativeApp}
-                    <button class="hdr-btn" on:click={returnToModeChoice} title="Return to mode selection" aria-label="Return to mode selection">
+                    <button class="hdr-btn" on:click={returnToModeChoice} title="Voltar à escolha de modo" aria-label="Voltar à escolha de modo">
                         <svg viewBox="0 0 16 16" fill="none" width="15" height="15" aria-hidden="true"><path d="M8 2.25H3.5a1 1 0 00-1 1v9.5a1 1 0 001 1H8M8.5 5l3 3-3 3M11.25 8H5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
                     </button>
                 {/if}

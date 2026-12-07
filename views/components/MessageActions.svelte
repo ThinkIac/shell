@@ -135,7 +135,7 @@
     } catch (error) {
       audioState = 'error'
       audioError = automatic
-        ? 'Could not start native voice automatically.'
+        ? 'Não foi possível iniciar a voz nativa automaticamente.'
         : error.message
     }
   }
@@ -147,7 +147,7 @@
     })
     if (!response.ok) {
       const result = await response.json().catch(() => null)
-      throw new Error(result?.error || `Failed to generate audio (${response.status})`)
+      throw new Error(result?.error || `Falha ao gerar áudio (${response.status})`)
     }
     return response
   }
@@ -156,14 +156,14 @@
     audioUrl = URL.createObjectURL(await response.blob())
     audio = new Audio(audioUrl)
     audio.onended = () => (audioState = 'idle')
-    audio.onerror = () => { audioState = 'error'; audioError = 'Could not play audio.' }
+    audio.onerror = () => { audioState = 'error'; audioError = 'Não foi possível reproduzir o áudio.' }
     try {
       await audio.play()
       audioState = 'playing'
     } catch (playError) {
       audioState = 'ready'
       audioError = automatic
-        ? 'Audio is ready. The browser blocked autoplay; select the speaker to listen.'
+        ? 'Áudio pronto. O navegador bloqueou a reprodução automática; toque no alto-falante para ouvir.'
         : playError.message
     }
   }
@@ -205,7 +205,7 @@
             onStart: () => { audioState = 'playing'; audioError = '' },
             onBlocked: () => {
               audioState = 'ready'
-              audioError = 'Audio is ready. The browser blocked autoplay; select the speaker to listen.'
+              audioError = 'Áudio pronto. O navegador bloqueou a reprodução automática; toque no alto-falante para ouvir.'
             },
             onEnd: () => { audioState = 'idle'; streamPlayer = null },
           })
@@ -244,7 +244,7 @@
   function onNativeSpeechError(event) {
     if (event.detail?.requestId !== nativeSpeechId) return
     audioState = 'error'
-    audioError = event.detail?.message || 'Could not play the response.'
+    audioError = event.detail?.message || 'Não foi possível reproduzir a resposta.'
   }
   onDestroy(() => {
     clearTimeout(copyTimer)
@@ -260,7 +260,7 @@
     <button class:active={message.feedback?.value === action.kind || (action.kind === 'audio' && ['playing', 'paused', 'ready'].includes(audioState))} class:loading={action.kind === 'audio' && audioState === 'loading'} on:click={() => run(action)} title={action.label} aria-label={action.label} disabled={action.kind === 'audio' && audioState === 'loading'}>
       {#if action.kind === 'copy' && copied}
         <svg viewBox="0 0 16 16" fill="none"><path d="M13.5 3.5L6 11 2.5 7.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span class="tooltip">Copied!</span>
+        <span class="tooltip">Copiado!</span>
       {:else if action.kind === 'copy'}
         <svg viewBox="0 0 16 16" fill="none"><rect x="5.5" y="5.5" width="9" height="9" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M11.5 5.5V4A1.5 1.5 0 0010 2.5H4A1.5 1.5 0 002.5 4v6A1.5 1.5 0 004 11.5h1.5" stroke="currentColor" stroke-width="1.3"/></svg>
       {:else if action.kind === 'like'}
@@ -276,10 +276,10 @@
 {#if audioError}<div class="action-error" role="status">{audioError}</div>{/if}
 {#if feedbackOpen}
   <form class="feedback-panel" on:submit|preventDefault={saveDislike}>
-    <label for="feedback-reason-{index}">What did not work?</label>
-    <select id="feedback-reason-{index}" bind:value={feedbackReason} required><option value="" disabled>Select a reason</option><option>Incorrect response</option><option>Did not resolve the request</option><option>Not clear enough</option><option>Other</option></select>
-    <textarea bind:value={feedbackComment} maxlength="1000" placeholder="Optional comment" aria-label="Optional comment"></textarea>
-    <div class="panel-actions"><button type="button" on:click={() => (feedbackOpen = false)}>Cancel</button><button type="submit" disabled={!feedbackReason}>Send feedback</button></div>
+    <label for="feedback-reason-{index}">O que não funcionou?</label>
+    <select id="feedback-reason-{index}" bind:value={feedbackReason} required><option value="" disabled>Selecione um motivo</option><option>Resposta incorreta</option><option>Não resolveu o pedido</option><option>Faltou clareza</option><option>Outro</option></select>
+    <textarea bind:value={feedbackComment} maxlength="1000" placeholder="Comentário opcional" aria-label="Comentário opcional"></textarea>
+    <div class="panel-actions"><button type="button" on:click={() => (feedbackOpen = false)}>Cancelar</button><button type="submit" disabled={!feedbackReason}>Enviar feedback</button></div>
   </form>
 {/if}
 

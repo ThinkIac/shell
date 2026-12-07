@@ -1,6 +1,7 @@
 <script>
   // AppCell — apresentação de um app na lista do menu.
   import { createEventDispatcher } from 'svelte';
+  import { openWindowOnCtrlClick } from './lib/window-click.js';
 
   export let app = { id: '', name: 'App' };
   export let isLauncher = false;
@@ -87,7 +88,8 @@
     return p.join(';');
   }
 
-  function handleClick() {
+  function handleClick(event) {
+    if (!app.mobile?.launchable && openWindowOnCtrlClick(event, 'app', app.id, app.name, app.url)) return;
     // O card principal é a ação de navegação do Widget de Menu. Informações
     // do pacote só podem ser abertas pelo controle explícito do Shell, para
     // que tocar num app sempre abra ou foque sua aba.

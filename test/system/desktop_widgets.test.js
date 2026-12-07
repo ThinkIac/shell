@@ -127,10 +127,10 @@ test('does not turn auxiliary top-level views into launchable apps', () => {
 });
 
 test('keeps an explicitly UI-only Index available for its contribution, not the launcher', () => {
-  const governance = getPackageViews().find((entry) => entry.package.name === 'governance');
+  const governance = getPackageViews().find((entry) => entry.package.name === 'cognitive-governance');
   assert.ok(governance);
   assert.deepEqual(governance.views, []);
-  assert.deepEqual(governance.catalogViews, ['/view/governance/Approval']);
+  assert.deepEqual(governance.catalogViews, ['/view/cognitive-governance/Approval']);
 });
 
 test('publishes the essential tenant management entries in the left menu', () => {

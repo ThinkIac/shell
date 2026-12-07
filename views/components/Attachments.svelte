@@ -78,7 +78,7 @@
                                 class="att-canvas-btn"
                                 on:click={() =>
                                     dispatch("openCanvas", att.artifact || { url: att.path })}
-                            >Open Canvas</button>
+                            >Abrir Canvas</button>
                         {/if}
                     </div>
                     <pre class="att-code-body"><code

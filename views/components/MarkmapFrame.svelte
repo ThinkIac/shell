@@ -26,7 +26,7 @@
         if (!svgEl) {
             console.error('Markmap: SVG element not found');
             state = 'error';
-            errorMsg = 'SVG element was not found in the DOM';
+            errorMsg = 'Elemento SVG não encontrado no DOM';
             // Não chamamos initMarkmap() aqui. O bloco reativo assumirá o controle.
         }
     });
@@ -107,7 +107,7 @@
             if (currentRenderId === renderId) {
                 console.error('Markmap error:', e);
                 state = 'error';
-                errorMsg = e.message || 'Failed to render mind map';
+                errorMsg = e.message || 'Erro ao renderizar mindmap';
             }
         }
     }
@@ -140,7 +140,7 @@
                 <path d="M8 4.5v4M8 11v.01" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
             </svg>
             <div class="mm-error-body">
-                <span class="mm-error-title">Mind map error</span>
+                <span class="mm-error-title">Erro no mindmap</span>
                 <code class="mm-error-msg">{errorMsg}</code>
             </div>
         </div>

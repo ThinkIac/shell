@@ -1,25 +1,3 @@
-# shell
-
-Shell principal agnóstico do ThinkIac para apps, agentes e serviços
-
-Repositório: https://github.com/ThinkIac/shell.
-
-## Uso no ThinkIac
-
-Este pacote foi extraído de `packages/shell`. Preserve a identidade `shell` do manifest ao instalá-lo em um workspace Lógos. Views, rotas, ferramentas e hooks são descobertos pelo runtime e dependem dos provedores correspondentes. Esta extração publica o código atual; não converte JavaScript para LógosType nem implementa instalação por perfil.
-
-## Dependências e validação
-
-Dependências declaradas: `loudness`.
-
-Scripts disponíveis: `npm run test`.
-
-## Segurança e dados locais
-
-Credenciais devem ser configuradas no ambiente de destino. Não acompanham esta extração bancos, sessões, uploads, perfis pessoais, arquivos `.env`, caches ou backups. As exclusões foram registradas em relatório externo à publicação. Configure segredos pelo host, sem incluí-los em commits.
-
-## Documentação anterior
-
 # ThinkIac Shell
 
 Interface principal do ThinkIac, visualmente derivada da experiência consolidada
@@ -67,11 +45,18 @@ mesmo Runtime: `{ type: "thinkiac:header-action", version: 1, action, target }`.
 A view alvo deve escutar o evento e validar `event.origin` antes de agir. O
 manifest não executa código, não aceita URL arbitrária e não transporta payload
 livre; a ação é apenas uma intenção nomeada que o pacote alvo escolhe suportar.
+# Shell
 
-## Menu
+## Contribuições de interface
 
-O Shell interpreta `manifest.menu` como uma contribuição compacta. A entrada
-deve apontar para uma view local dedicada, diferente de `Index` e `Home`:
+O Shell descobre contribuições expostas pelo catálogo de apps. Lógos faz a
+descoberta do pacote, mas é o Shell que interpreta estas partes de
+`manifest`. O panorama geral está no [README do ThinkIac](../../README.md#extensões-de-interface).
+
+### Menu
+
+Um item compacto exige uma view dedicada, isto é, diferente de `Index` e
+`Home`:
 
 ```json
 {
@@ -88,37 +73,34 @@ deve apontar para uma view local dedicada, diferente de `Index` e `Home`:
 }
 ```
 
-`target` aceita `left` ou `right`; sem valor, usa `left`. `hidden` define só a
-visibilidade inicial, pois a escolha posterior do usuário prevalece. Veja o
-[mapa central](../../README.md#contratos-de-pacotes-e-interface).
+`target` aceita `left` ou `right`; o valor ausente usa `left`. `hidden` define
+apenas a visibilidade inicial, pois a escolha posterior do usuário prevalece.
+`view` é obrigatória para o SideMenu e resolve uma view local do pacote. O
+exemplo em produção é [`tasks`](../tasks/package.json).
 
-## Ícones do manifesto
+### Ícones do manifesto
 
-1. `manifest.menu.icon` e `menu.iconDark` valem somente para o menu.
-2. Sem ícone próprio, o menu herda `manifest.icon` e `iconDark`.
-3. `manifest.iconPreset` seleciona um ícone do catálogo, por exemplo
+O Shell resolve, nesta ordem conceitual, a contribuição própria do menu e a
+identidade do pacote:
+
+1. `manifest.menu.icon` usa aquele ícone somente no menu; `menu.iconDark` é
+   sua variante escura.
+2. Sem `menu.icon`, o menu herda `manifest.icon`/`iconDark` do pacote.
+3. `manifest.iconPreset` seleciona um ícone do catálogo do Shell por
    `{ "pack": "lucide", "name": "Terminal" }`.
-4. Sem variante aplicável, o renderer usa seu fallback visual.
+4. Sem uma variante aplicável, o renderer usa seu fallback visual.
 
-`icon` e `iconDark` são caminhos de recursos do pacote. `color` e `bgColor`
-devem ser cores CSS válidas, não classes Tailwind.
+`icon` e `iconDark` são recursos do pacote, como `assets/icon.svg` ou PNG.
+Use cor CSS válida em `color` e `bgColor` quando necessário; classes Tailwind
+não são cores CSS. Veja [`openai-bridge`](../openai-bridge/package.json) para
+arquivo SVG e [`terminal`](../terminal/package.json) para `iconPreset`.
 
-## Widget no chat
+### Widget no chat
 
-`manifest.widget` registra uma linguagem de bloco Markdown que o `MessageList`
-renderiza numa view isolada; ele não cria item de menu. Veja o contrato de
-[widgets e UI bus](../agent/docs/package-widgets-and-ui-bus.md).
-
-## Registros encontrados no código
-
-- `hook`: `aura:add_provider`, `aura:apps:list`, `aura:apps:views`, `aura:edit_provider`, `aura:get_providers`, `aura:remove_provider`, `aura:set_failover`, `aura:system:battery`, `aura:system:status`, `aura:wireless:connect`, `aura:wireless:disconnect`, `aura:wireless:scan`, `aura:wireless:status`, `device:mobile.apps.inventory.updated`, `getVolumeStatus`, `listAudioDevices`, `load_settings`, `logos:algo`, `logos:reindex)`, `save_settings`, `setSystemVolume`, `switchAudioDevice`.
-- `router`: `apps/availability`, `apps/availability')`, `apps/list`, `apps/mobile/inventory`, `apps/mobile/launch`, `apps/view-visibility`, `audio/devices`, `audio/status`, `audio/switch`, `audio/volume`, `connect`, `runtime/dispatch-event`, `settings/failover`, `settings/providers`, `settings/providers/:name`, `si/battery`, `si/system-status`, `wireless/current`, `wireless/disconnect`, `wireless/scan`.
-- `tool`: `add_provider`, `connectToNetwork`, `disconnectNetwork`, `edit_provider`, `getActiveApps`, `getAudioStatus`, `getCurrentWirelessConnection`, `get_battery`, `get_providers`, `get_system_status`, `listAudioDevices`, `remove_provider`, `scanAvailableNetworks`, `setSystemVolume`, `set_failover`, `switchAudioDevice`.
-
-A lista é um inventário estático e pode incluir registros em testes; não garante disponibilidade sem os provedores do host.
-
-Há imports relativos para diretórios superiores. A instalação isolada e a composição por perfil precisam resolver esses vínculos antes de remover a cópia da base.
-
+`manifest.widget` não cria um item de menu. Ele registra uma linguagem de
+bloco Markdown para o `MessageList` do Agent e hospeda a view em iframe. O
+contrato, a altura e o bus de eventos estão em
+[Widgets de pacote e bus de UI](../agent/docs/package-widgets-and-ui-bus.md).
 ## Notificações Web Push
 
 Em HTTPS e em um navegador compatível, a faixa acima do InputBar oferece a

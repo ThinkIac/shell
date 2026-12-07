@@ -128,7 +128,7 @@
         </svg>Link
       </button>
       <div class="sp"></div>
-      <button class="_del" title="Delete">
+      <button class="_del" title="Excluir">
         <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
           <path d="M4 4l8 8M12 4l-8 8"/>
         </svg>
@@ -143,7 +143,7 @@
     lp.innerHTML = `
       <label>URL / Link</label>
       <input type="text" id="_ee_li" placeholder="https://... ou #ancora"/>
-      <div class="row"><button class="ok">Apply</button><button class="cx">Cancel</button></div>
+      <div class="row"><button class="ok">Aplicar</button><button class="cx">Cancelar</button></div>
     `;
     document.body.appendChild(lp);
   

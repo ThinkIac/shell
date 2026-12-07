@@ -9,11 +9,11 @@ function cleanText(value, max) {
 }
 
 function normaliseApp(input) {
-  if (!input || typeof input !== 'object') throw new Error('invalid app');
+  if (!input || typeof input !== 'object') throw new Error('app inválido');
   const packageName = cleanText(input.packageName, 255);
   const label = cleanText(input.label, 100);
-  if (!PACKAGE_NAME.test(packageName)) throw new Error('invalid packageName');
-  if (!label) throw new Error('label is required');
+  if (!PACKAGE_NAME.test(packageName)) throw new Error('packageName inválido');
+  if (!label) throw new Error('label obrigatório');
   if (input.launchable !== true) return null;
   return {
     packageName,
@@ -27,8 +27,8 @@ function normaliseApp(input) {
 }
 
 function normaliseInventory(input = {}) {
-  if (!Array.isArray(input.apps)) throw new Error('apps must be a list');
-  if (input.apps.length > MAX_APPS) throw new Error(`${MAX_APPS} app limit exceeded`);
+  if (!Array.isArray(input.apps)) throw new Error('apps deve ser uma lista');
+  if (input.apps.length > MAX_APPS) throw new Error(`limite de ${MAX_APPS} apps excedido`);
   const apps = input.apps.map(normaliseApp).filter(Boolean);
   const unique = new Map(apps.map(app => [app.packageName, app]));
   return { apps: [...unique.values()].sort((a, b) => a.label.localeCompare(b.label)) };
@@ -53,7 +53,7 @@ function createMobileAppInventoryStore(file = path.join(__dirname, 'data', 'mobi
       const data = JSON.parse(fs.readFileSync(file, 'utf8'));
       return data && typeof data === 'object' ? data : {};
     } catch (error) {
-      if (error.code !== 'ENOENT') console.warn(`[shell] invalid mobile inventory: ${error.message}`);
+      if (error.code !== 'ENOENT') console.warn(`[shell] inventário mobile inválido: ${error.message}`);
       return {};
     }
   }
@@ -66,7 +66,7 @@ function createMobileAppInventoryStore(file = path.join(__dirname, 'data', 'mobi
   return {
     replace(appId, input) {
       const id = cleanText(appId, 128);
-      if (!id) throw new Error('appId is required');
+      if (!id) throw new Error('appId obrigatório');
       const inventory = normaliseInventory(input);
       const data = read();
       data[id] = { updatedAt: new Date().toISOString(), ...inventory };

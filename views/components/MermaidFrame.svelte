@@ -182,7 +182,7 @@
         }
       } catch (e) {
         if (currentRenderId === renderId) {
-          error = e?.message ?? "Failed to render diagram";
+          error = e?.message ?? "Erro ao renderizar diagrama";
           rendered = "";
         }
   

@@ -49,7 +49,7 @@ async function router_mobileAppInventory(req, res) {
   /** @register_router apps/mobile/inventory @method POST */
   if (!isLoopbackRequest(req)) {
     res.status(403);
-    return { error: 'Mobile inventory can only be sent by the local runtime or Hermes' };
+    return { error: 'Inventário mobile só pode ser enviado pelo runtime local ou Hermes' };
   }
   try {
     const { appId, apps } = req.body || {};
@@ -67,12 +67,12 @@ async function router_mobileAppLaunch(req, res) {
   /** @register_router apps/mobile/launch @method POST */
   if (!isLoopbackRequest(req)) {
     res.status(403);
-    return { error: 'Opening a mobile app can only be requested by the local WebView' };
+    return { error: 'Abertura de app mobile só pode ser solicitada pela WebView local' };
   }
   const { appId, packageName } = req.body || {};
   if (!mobileApps.hasLaunchable(appId, packageName)) {
     res.status(404);
-    return { error: 'No launchable Android app was found for this device' };
+    return { error: 'App Android lançável não encontrado para este aparelho' };
   }
   await dispatchEvent('device:emit', { appId, event: 'mobile:apps.launch', payload: { packageName } });
   return { success: true };
